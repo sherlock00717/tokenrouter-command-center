@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# Give the TokenRouter Command Center service user write access to Linux hwmon
+# fan pwm controls through a narrow udev rule. Run as root once.
+#
+# This script never elevates privileges by itself. It installs:
+#   /usr/local/lib/tokenrouter-command-center/trcc-fan-perms (root-owned helper)
+#   /etc/udev/rules.d/99-tokenrouter-fans.rules (hwmon add|change only)
+# Only pwmN and pwmN_enable files are chowned to the service user (mode 0644).
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+APP_DIR="$(dirname "$SCRIPT_DIR")"
+HELPER_SRC="$APP_DIR/packaging/trcc-fan-perms.sh"
+HELPER_PATH="${TRCC_FAN_HELPER_PATH:-/usr/local/lib/tokenrouter-command-center/trcc-fan-perms}"
+RULE_DIR="${TRCC_FAN_UDEV_RULE_DIR:-/etc/udev/rules.d}"
+RULE_PATH="$RULE_DIR/99-tokenrouter-fans.rules"
+HWMON_ROOT="${TRCC_HWMON_ROOT:-/sys/class/hwmon}"
+SYS_ROOT="${TRCC_FAN_SYS_ROOT:-/sys}"
+
+MODE="install"
+DRY_RUN=0
+TARGET_USER=""
+if getent passwd "$(stat -c '%U' "$APP_DIR" 2>/dev/null || true)" >/dev/null 2>&1; then
+  TARGET_USER="$(stat -c '%U' "$APP_DIR")"
+fi
+if [[ -z "$TARGET_USER" || "$TARGET_USER" == "root" ]]; then
+  TARGET_USER="${USER:-}"
+fi
+
+info() { printf '%s\n' "$*"; }
+err() { printf 'error: %s\n' "$*" >&2; }
+die() { err "$*"; exit 1; }
+warn() { printf 'warning: %s\n' "$*" >&2; }
+
+usage() {
+  cat <<'EOF'
+TokenRouter Command Center fan control permissions
+
+Usage: install-fan-permissions [options]
+
+Options:
+  --user NAME    Service user that may write fan pwm controls
+                 (default: owner of the app directory)
+  --status       Show rule/helper state and pwm ownership (no root needed)
+  --dry-run      Print what would change and write nothing
+  --uninstall    Remove the rule/helper and give pwm controls back to root
+  -h, --help     Show this help
+
+Run this script once as root. It installs a narrow udev rule that makes only
+hwmon pwmN and pwmN_enable files writable by the service user (mode 0644).
+Other hwmon files are never changed.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --user)
+      [[ $# -ge 2 ]] || die "--user needs a user name."
+      TARGET_USER="$2"
+      shift 2
+      ;;
+    --status) MODE="status"; shift ;;
+    --uninstall) MODE="uninstall"; shift ;;
+    --dry-run) DRY_RUN=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) err "Unknown option: $1"; usage >&2; exit 2 ;;
+  esac
+done
+
+is_root() { [[ "${EUID:-$(id -u)}" -eq 0 ]]; }
+
+pwm_files() {
+  local hwmon f
+  for hwmon in "$HWMON_ROOT"/hwmon*; do
+    [[ -d "$hwmon" ]] || continue
+    for f in "$hwmon"/pwm[0-9]*; do
+      [[ -e "$f" ]] || continue
+      case "${f##*/}" in
+        pwm[0-9]|pwm[0-9][0-9]|pwm[0-9]_enable|pwm[0-9][0-9]_enable)
+          printf '%s\n' "$f"
+          ;;
+      esac
+    done
+  done
+}
+
+show_status() {
+  local rule_state helper_state f owner mode owned=0 total=0
+  info "Target user:  ${TARGET_USER:-unknown}"
+  if [[ -f "$RULE_PATH" ]]; then rule_state="installed ($RULE_PATH)"; else rule_state="missing ($RULE_PATH)"; fi
+  if [[ -x "$HELPER_PATH" ]]; then helper_state="installed ($HELPER_PATH)"; else helper_state="missing ($HELPER_PATH)"; fi
+  info "Udev rule:    $rule_state"
+  info "Helper:       $helper_state"
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    total=$((total + 1))
+    owner="$(stat -c '%U' "$f" 2>/dev/null || echo '?')"
+    mode="$(stat -c '%a' "$f" 2>/dev/null || echo '?')"
+    if [[ "$owner" == "$TARGET_USER" && "$mode" == "644" ]]; then
+      owned=$((owned + 1))
+    fi
+    info "  $f owner=$owner mode=$mode"
+  done < <(pwm_files)
+  if [[ "$total" -eq 0 ]]; then
+    info "No hwmon pwm files were found under $HWMON_ROOT."
+  else
+    info "Writable-by-user pwm files: $owned/$total"
+  fi
+}
+
+rule_text() {
+  cat <<EOF
+# TokenRouter Command Center fan control (installed by scripts/install-fan-permissions).
+# Grants the service user write access to hwmon pwmN and pwmN_enable files only.
+SUBSYSTEM=="hwmon", ACTION=="add|change", RUN+="$HELPER_PATH $TARGET_USER %p"
+EOF
+}
+
+apply_existing() {
+  local hwmon real devpath
+  for hwmon in "$HWMON_ROOT"/hwmon*; do
+    [[ -d "$hwmon" ]] || continue
+    real="$(readlink -e "$hwmon" 2>/dev/null || true)"
+    case "$real" in
+      "$SYS_ROOT"/devices/*)
+        devpath="${real#"$SYS_ROOT"}"
+        TRCC_FAN_SYS_ROOT="$SYS_ROOT" "$HELPER_PATH" "$TARGET_USER" "$devpath" 2>/dev/null || true
+        ;;
+    esac
+  done
+}
+
+reload_udev() {
+  if command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload-rules >/dev/null 2>&1 || warn "udevadm control --reload-rules failed; reboot to load the rule."
+    udevadm trigger --subsystem-match=hwmon --action=change >/dev/null 2>&1 || warn "udevadm trigger failed; the helper was still applied to existing devices."
+  else
+    warn "udevadm not found; the rule will apply after the next boot or driver reload."
+  fi
+}
+
+if [[ "$MODE" == "status" ]]; then
+  show_status
+  exit 0
+fi
+
+if [[ "$DRY_RUN" -eq 0 ]] && ! is_root; then
+  err "This script must run as root. Run it once from a root shell:"
+  err "  $0 ${TARGET_USER:+--user $TARGET_USER }${MODE/install/}"
+  exit 1
+fi
+
+id -u "$TARGET_USER" >/dev/null 2>&1 || die "User does not exist: ${TARGET_USER:-<empty>}"
+
+if [[ "$MODE" == "uninstall" ]]; then
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    info "Dry run: would remove $RULE_PATH and $HELPER_PATH, then restore root ownership on hwmon pwm files."
+    exit 0
+  fi
+  rm -f -- "$RULE_PATH" "$HELPER_PATH"
+  reload_udev
+  if [[ -d "$(dirname "$HELPER_PATH")" ]]; then
+    rmdir -- "$(dirname "$HELPER_PATH")" 2>/dev/null || true
+  fi
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    chown root:root "$f" 2>/dev/null || true
+    chmod 0644 "$f" 2>/dev/null || true
+  done < <(pwm_files)
+  info "Removed fan permission rule and helper. pwm controls are root-owned again."
+  exit 0
+fi
+
+if [[ ! -f "$HELPER_SRC" ]]; then
+  die "Missing helper source: $HELPER_SRC"
+fi
+
+if [[ "$DRY_RUN" -eq 1 ]]; then
+  info "Dry run: would install helper $HELPER_PATH (root:root, mode 755)."
+  info "Dry run: would write $RULE_PATH:"
+  rule_text | sed 's/^/  /'
+  info "Dry run: would grant pwm ownership to user '$TARGET_USER' and reload udev rules."
+  exit 0
+fi
+
+install -d -m 0755 "$(dirname "$HELPER_PATH")"
+install -m 0755 -o root -g root "$HELPER_SRC" "$HELPER_PATH"
+install -d -m 0755 "$RULE_DIR"
+
+RULE_TMP="$(mktemp "${TMPDIR:-/tmp}/trcc-fans-rule.XXXXXX")"
+trap 'rm -f -- "$RULE_TMP"' EXIT
+rule_text > "$RULE_TMP"
+install -m 0644 -o root -g root "$RULE_TMP" "$RULE_PATH"
+
+reload_udev
+apply_existing
+
+info "Fan permissions installed for user: $TARGET_USER"
+show_status
+info ""
+info "Refresh the Device page. No service restart is needed."
+info "To undo: run this script once as root with --uninstall."

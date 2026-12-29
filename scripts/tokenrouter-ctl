@@ -1,0 +1,605 @@
+#!/usr/bin/env bash
+# tokenrouter-ctl — control, launcher, backup, and logs helper for
+# TokenRouter Command Center.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+APP_DIR="$(dirname "$SCRIPT_DIR")"
+
+SERVICE="tokenrouter-command-center.service"
+UNIT_FILE="$HOME/.config/systemd/user/$SERVICE"
+
+DEFAULT_DATA_DIR="$HOME/.local/share/tokenrouter-command-center"
+DATA_DIR="${TRCC_HOME:-$DEFAULT_DATA_DIR}"
+if [[ "$DATA_DIR" == "~"* ]]; then
+  DATA_DIR="$HOME${DATA_DIR#\~}"
+fi
+DATA_DIR="${DATA_DIR%/}"
+
+HOST="127.0.0.1"
+PORT="4000"
+BASE_URL="http://${HOST}:${PORT}"
+HEALTH_URL="${BASE_URL}/healthz"
+HEALTH_TIMEOUT="${TRCC_HEALTH_TIMEOUT:-20}"
+if ! [[ "$HEALTH_TIMEOUT" =~ ^[0-9]+$ ]] || [[ "$HEALTH_TIMEOUT" -lt 1 ]]; then
+  HEALTH_TIMEOUT=20
+fi
+
+info() { printf '%s\n' "$*"; }
+err() { printf 'error: %s\n' "$*" >&2; }
+die() { err "$*"; exit 1; }
+
+usage() {
+  cat <<'EOF'
+TokenRouter Command Center control script
+
+Usage: tokenrouter-ctl <command> [options]
+
+Commands:
+  start                     Start the user service and wait until it is healthy
+  stop                      Stop the user service
+  restart                   Restart the user service and wait until it is healthy
+  status                    Show unit, service, health, and autostart status
+  open                      Open the dashboard in your browser (starts the service if needed)
+  app                       Open the dashboard in a native desktop window
+                            (falls back to the browser when GTK/WebKit is missing)
+  autostart on|off|status   Enable, disable, or show login autostart (off by default)
+  backup                    Create a consistent backup archive (contains secrets!)
+  fan-permissions [--status|--uninstall|--dry-run] [--user NAME]
+                            Show fan control permission status, or print how to
+                            install/remove the one-time root udev rule
+  logs [-f|--no-follow] [lines]
+                            Show service logs (default: follow the last 200 lines)
+  help                      Show this help
+
+Environment:
+  TRCC_HOME                 Data directory
+                            (default: ~/.local/share/tokenrouter-command-center)
+  TRCC_NO_BROWSER=1         With 'open': print the one-time login URL instead of
+                            launching a browser (stdout contains only the URL)
+  TRCC_HEALTH_TIMEOUT       Seconds to wait for /healthz (default: 20)
+
+Files:
+  Unit:      ~/.config/systemd/user/tokenrouter-command-center.service
+  Data:      ~/.local/share/tokenrouter-command-center (or $TRCC_HOME)
+  Service:   tokenrouter-command-center.service
+  Dashboard: http://127.0.0.1:4000
+  Gateway:   http://127.0.0.1:4000/v1
+EOF
+}
+
+require_systemctl() {
+  command -v systemctl >/dev/null 2>&1 || die \
+    "systemctl was not found. Start the app manually instead:
+  cd '$APP_DIR' && .venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 4000 --no-access-log"
+}
+
+require_unit() {
+  [[ -f "$UNIT_FILE" ]] || die \
+    "Service unit not installed at $UNIT_FILE. Run '$APP_DIR/install.sh' first."
+}
+
+is_healthy() {
+  command -v curl >/dev/null 2>&1 || return 1
+  curl -fsS --noproxy '*' --max-time 2 -o /dev/null "$HEALTH_URL" 2>/dev/null
+}
+
+is_active() {
+  systemctl --user is-active --quiet "$SERVICE" 2>/dev/null
+}
+
+wait_for_health() {
+  command -v curl >/dev/null 2>&1 || die "curl is required to check service health."
+  local attempts=$(( HEALTH_TIMEOUT * 4 ))
+  local i
+  for (( i = 0; i < attempts; i++ )); do
+    if is_healthy; then
+      return 0
+    fi
+    sleep 0.25
+  done
+  return 1
+}
+
+print_failure_hint() {
+  err "The service did not become healthy at $HEALTH_URL within ${HEALTH_TIMEOUT}s."
+  if command -v journalctl >/dev/null 2>&1; then
+    err "Recent service logs:"
+    journalctl --user -u "$SERVICE" -n 30 --no-pager >&2 || true
+  fi
+  err "Inspect logs with: journalctl --user -u $SERVICE -f"
+  err "Common causes: port $PORT already in use, missing frontend build, or a unit path that moved."
+}
+
+cmd_start() {
+  require_systemctl
+  require_unit
+  info "Starting $SERVICE ..."
+  if ! systemctl --user start "$SERVICE"; then
+    err "systemctl --user start failed. Is a systemd user session available (XDG_RUNTIME_DIR / DBus)?"
+    exit 1
+  fi
+  info "Waiting for $HEALTH_URL ..."
+  if ! wait_for_health; then
+    print_failure_hint
+    exit 1
+  fi
+  info "TokenRouter Command Center is running: $BASE_URL"
+}
+
+cmd_stop() {
+  require_systemctl
+  if [[ ! -f "$UNIT_FILE" ]]; then
+    info "Service unit is not installed; nothing to stop."
+    return 0
+  fi
+  info "Stopping $SERVICE ..."
+  if ! systemctl --user stop "$SERVICE"; then
+    err "systemctl --user stop failed. Is a systemd user session available (XDG_RUNTIME_DIR / DBus)?"
+    exit 1
+  fi
+  info "Stopped $SERVICE."
+}
+
+cmd_restart() {
+  require_systemctl
+  require_unit
+  info "Restarting $SERVICE ..."
+  if ! systemctl --user restart "$SERVICE"; then
+    err "systemctl --user restart failed. Is a systemd user session available (XDG_RUNTIME_DIR / DBus)?"
+    exit 1
+  fi
+  info "Waiting for $HEALTH_URL ..."
+  if ! wait_for_health; then
+    print_failure_hint
+    exit 1
+  fi
+  info "TokenRouter Command Center is running: $BASE_URL"
+}
+
+cmd_status() {
+  local installed="no"
+  [[ -f "$UNIT_FILE" ]] && installed="yes"
+  local active="unknown" enabled="unknown" bus="unavailable"
+  if command -v systemctl >/dev/null 2>&1; then
+    if systemctl --user show-environment >/dev/null 2>&1; then
+      bus="available"
+      active="$(systemctl --user is-active "$SERVICE" 2>/dev/null || true)"
+      enabled="$(systemctl --user is-enabled "$SERVICE" 2>/dev/null || true)"
+      [[ -n "$active" ]] || active="inactive"
+      [[ -n "$enabled" ]] || enabled="disabled"
+    fi
+  fi
+  local health
+  if ! command -v curl >/dev/null 2>&1; then
+    health="unknown (curl not installed)"
+  elif is_healthy; then
+    health="ok ($HEALTH_URL)"
+  else
+    health="unreachable ($HEALTH_URL)"
+  fi
+  local autostart_note
+  if [[ "$installed" == "no" ]]; then
+    autostart_note="off (unit file not installed)"
+  else
+    case "$enabled" in
+      enabled|enabled-runtime) autostart_note="$enabled (starts at login)" ;;
+      *) autostart_note="$enabled" ;;
+    esac
+  fi
+  info "Service:      $SERVICE"
+  info "Unit file:    $installed ($UNIT_FILE)"
+  info "Systemd bus:  $bus"
+  info "Active:       $active"
+  info "Autostart:    $autostart_note"
+  info "Health:       $health"
+  info "Dashboard:    $BASE_URL"
+  info "Data dir:     $DATA_DIR"
+}
+
+cmd_open() {
+  command -v curl >/dev/null 2>&1 || die "curl is required to open the dashboard."
+  command -v python3 >/dev/null 2>&1 || die "python3 is required to parse the login ticket."
+
+  # With TRCC_NO_BROWSER=1, stdout carries only the one-time URL.
+  say() {
+    if [[ "${TRCC_NO_BROWSER:-}" == "1" ]]; then
+      printf '%s\n' "$*" >&2
+    else
+      printf '%s\n' "$*"
+    fi
+  }
+
+  if ! is_healthy; then
+    require_systemctl
+    require_unit
+    if is_active; then
+      say "Service is running but not healthy; restarting $SERVICE ..."
+      if ! systemctl --user restart "$SERVICE"; then
+        err "systemctl --user restart failed. Is a systemd user session available (XDG_RUNTIME_DIR / DBus)?"
+        exit 1
+      fi
+    else
+      say "Starting $SERVICE ..."
+      if ! systemctl --user start "$SERVICE"; then
+        err "systemctl --user start failed. Is a systemd user session available (XDG_RUNTIME_DIR / DBus)?"
+        exit 1
+      fi
+    fi
+    say "Waiting for $HEALTH_URL ..."
+    if ! wait_for_health; then
+      print_failure_hint
+      exit 1
+    fi
+  fi
+
+  local key_file="$DATA_DIR/launcher.key"
+  [[ -r "$key_file" ]] || die \
+    "Launcher key not found or unreadable at $key_file. Start the service and check that TRCC_HOME matches its data directory."
+  local launcher_key=""
+  IFS= read -r launcher_key < "$key_file" || true
+  launcher_key="${launcher_key//[[:space:]]/}"
+  [[ -n "$launcher_key" ]] || die "Launcher key file $key_file is empty."
+
+  # Send the launcher token through curl's stdin config so it never appears in
+  # process arguments, and never echo it.
+  local response=""
+  if ! response="$(printf 'header = "X-Launcher-Token: %s"\n' "$launcher_key" \
+      | curl -fsS --noproxy '*' --max-time 10 --config - -X POST "$BASE_URL/api/auth/ticket" 2>/dev/null)"; then
+    die "Could not obtain a dashboard login ticket from $BASE_URL/api/auth/ticket. Check the service with: journalctl --user -u $SERVICE -n 50 --no-pager"
+  fi
+
+  local ticket=""
+  ticket="$(printf '%s' "$response" | python3 -c '
+import json
+import sys
+
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+ticket = data.get("ticket") if isinstance(data, dict) else None
+if not isinstance(ticket, str) or not ticket:
+    sys.exit(1)
+print(ticket)
+')" || die "Unexpected response from $BASE_URL/api/auth/ticket."
+
+  local url="${BASE_URL}/auth?ticket=${ticket}"
+
+  if [[ "${TRCC_NO_BROWSER:-}" == "1" ]]; then
+    printf '%s\n' "$url"
+    return 0
+  fi
+
+  command -v xdg-open >/dev/null 2>&1 || die \
+    "xdg-open was not found. Open this one-time URL manually in your browser: $url"
+
+  nohup xdg-open "$url" >/dev/null 2>&1 &
+  say "Opened TokenRouter Command Center in your browser."
+  say "If no browser window appeared, run '$0 open' again or visit $BASE_URL and sign in with your gateway key."
+}
+
+cmd_app() {
+  local py="${TRCC_APP_PYTHON:-/usr/bin/python3}"
+  if [[ -x "$py" ]]; then
+    exec "$py" "$APP_DIR/desktop/trcc_app.py"
+  fi
+  info "Python 3 was not found; opening the dashboard in your browser."
+  cmd_open
+}
+
+cmd_autostart() {
+  local action="${1:-}"
+  case "$action" in
+    on)
+      require_systemctl
+      require_unit
+      if ! systemctl --user enable "$SERVICE"; then
+        err "systemctl --user enable failed. Is a systemd user session available (XDG_RUNTIME_DIR / DBus)?"
+        exit 1
+      fi
+      info "Autostart enabled: $SERVICE will start automatically when you log in."
+      ;;
+    off)
+      require_systemctl
+      if [[ ! -f "$UNIT_FILE" ]]; then
+        info "Service unit is not installed; autostart is already off."
+        return 0
+      fi
+      if ! systemctl --user disable "$SERVICE"; then
+        err "systemctl --user disable failed. Is a systemd user session available (XDG_RUNTIME_DIR / DBus)?"
+        exit 1
+      fi
+      info "Autostart disabled: $SERVICE will only start when you run it manually."
+      ;;
+    status)
+      if [[ ! -f "$UNIT_FILE" ]]; then
+        info "Autostart: off (service unit is not installed)"
+        return 0
+      fi
+      command -v systemctl >/dev/null 2>&1 || die "systemctl was not found."
+      if ! systemctl --user show-environment >/dev/null 2>&1; then
+        die "Cannot query autostart: the systemd user bus is unavailable."
+      fi
+      local state
+      state="$(systemctl --user is-enabled "$SERVICE" 2>/dev/null || true)"
+      [[ -n "$state" ]] || state="disabled"
+      if [[ "$state" == "enabled" || "$state" == "enabled-runtime" ]]; then
+        info "Autostart: on ($state) — $SERVICE starts automatically at login."
+      else
+        info "Autostart: off ($state) — $SERVICE does not start automatically at login."
+      fi
+      ;;
+    *)
+      err "Usage: tokenrouter-ctl autostart on|off|status"
+      exit 2
+      ;;
+  esac
+}
+
+BACKUP_TMPDIR=""
+BACKUP_ARCHIVE_TMP=""
+
+cleanup_backup() {
+  if [[ -n "${BACKUP_TMPDIR:-}" ]]; then
+    rm -rf -- "$BACKUP_TMPDIR"
+    BACKUP_TMPDIR=""
+  fi
+  if [[ -n "${BACKUP_ARCHIVE_TMP:-}" ]]; then
+    rm -f -- "$BACKUP_ARCHIVE_TMP"
+    BACKUP_ARCHIVE_TMP=""
+  fi
+  return 0
+}
+
+cmd_backup() {
+  local db_file="$DATA_DIR/data.db"
+  [[ -f "$db_file" ]] || die \
+    "No database found at $db_file. Start the service at least once before creating a backup."
+
+  local python_bin="$APP_DIR/.venv/bin/python"
+  if [[ ! -x "$python_bin" ]]; then
+    python_bin="$(command -v python3 || true)"
+  fi
+  [[ -n "$python_bin" ]] || die "Python 3 is required to snapshot the SQLite database."
+
+  local backup_dir="$DATA_DIR/backups"
+  mkdir -p -m 700 "$backup_dir"
+  chmod 700 "$backup_dir" 2>/dev/null || true
+
+  local stamp archive
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  archive="$backup_dir/trcc-backup-$stamp.tar.gz"
+  if [[ -e "$archive" ]]; then
+    die "Backup archive $archive already exists; try again in a second."
+  fi
+
+  local old_umask
+  old_umask="$(umask)"
+  umask 077
+
+  BACKUP_TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/trcc-backup.XXXXXX")"
+  BACKUP_ARCHIVE_TMP="$backup_dir/.trcc-backup-$stamp.tar.gz.tmp"
+  trap cleanup_backup EXIT
+
+  # 1. Consistent online snapshot through SQLite's backup API.
+  if ! "$python_bin" - "$db_file" "$BACKUP_TMPDIR/data.db" <<'PY'
+import sqlite3
+import sys
+
+src_path, dst_path = sys.argv[1], sys.argv[2]
+src = sqlite3.connect(src_path, timeout=15.0)
+try:
+    dst = sqlite3.connect(dst_path)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+finally:
+    src.close()
+PY
+  then
+    die "Failed to create a consistent SQLite snapshot of $db_file."
+  fi
+  chmod 600 "$BACKUP_TMPDIR/data.db"
+
+  # 2. Copy secrets (if present) with restrictive permissions.
+  local -a included=(data.db)
+  local name
+  for name in master.key gateway.key launcher.key; do
+    if [[ -f "$DATA_DIR/$name" ]]; then
+      cp -- "$DATA_DIR/$name" "$BACKUP_TMPDIR/$name"
+      chmod 600 "$BACKUP_TMPDIR/$name"
+      included+=("$name")
+    else
+      info "Note: $DATA_DIR/$name was not found; it will be omitted from the archive."
+    fi
+  done
+
+  # 3. Restore instructions bundled inside the archive.
+  local created_utc
+  created_utc="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+  cat > "$BACKUP_TMPDIR/RESTORE.txt" <<EOF
+TokenRouter Command Center backup
+==================================
+Created: ${created_utc}
+Archive: $(basename "$archive")
+Source data directory: ${DATA_DIR}
+Included files: ${included[*]} RESTORE.txt
+
+RESTORE STEPS
+-------------
+1. Stop the service:
+     systemctl --user stop ${SERVICE}
+     (or: ${APP_DIR}/scripts/tokenrouter-ctl stop)
+
+2. Extract this archive into the data directory (mode 700):
+     mkdir -p "${DATA_DIR}" && chmod 700 "${DATA_DIR}"
+     tar -xzf $(basename "$archive") -C "${DATA_DIR}"
+
+3. Remove stale SQLite sidecar files from the previous database, if any:
+     rm -f "${DATA_DIR}/data.db-wal" "${DATA_DIR}/data.db-shm"
+
+4. Fix permissions:
+     chmod 700 "${DATA_DIR}"
+     chmod 600 "${DATA_DIR}/data.db" "${DATA_DIR}/master.key" \\
+               "${DATA_DIR}/gateway.key" "${DATA_DIR}/launcher.key"
+
+5. Start the service and verify health:
+     systemctl --user start ${SERVICE}
+     curl -fsS http://127.0.0.1:4000/healthz
+
+IMPORTANT
+---------
+- This archive CONTAINS SECRETS:
+    * master.key encrypts/decrypts the upstream API keys stored in data.db.
+    * gateway.key authorizes the local /v1 gateway and dashboard API access.
+    * launcher.key creates one-time dashboard login ticket URLs.
+    * data.db holds encrypted upstream API keys and request metadata (no prompts).
+  Keep the archive mode 600, never upload or share it, and store it encrypted.
+- master.key MUST belong with data.db. Without the original master.key the stored
+  upstream API keys cannot be decrypted and must be re-entered in Accounts.
+- Hermes configuration is not part of this backup and is never modified by
+  TokenRouter Command Center. Back up your Hermes config separately.
+EOF
+  chmod 600 "$BACKUP_TMPDIR/RESTORE.txt"
+
+  # 4. Package atomically, then restrict permissions.
+  if ! tar -czf "$BACKUP_ARCHIVE_TMP" -C "$BACKUP_TMPDIR" "${included[@]}" RESTORE.txt; then
+    die "Failed to create backup archive $archive."
+  fi
+  chmod 600 "$BACKUP_ARCHIVE_TMP"
+  mv -f -- "$BACKUP_ARCHIVE_TMP" "$archive"
+  BACKUP_ARCHIVE_TMP=""
+  cleanup_backup
+  trap - EXIT
+  umask "$old_umask"
+
+  local size
+  size="$(du -h -- "$archive" | cut -f1)"
+  info "Backup created: $archive ($size)"
+  info "Contents: ${included[*]} RESTORE.txt (mode 600)"
+  info ""
+  info "WARNING: This archive contains secrets (master.key, gateway.key, launcher.key,"
+  info "and encrypted upstream API keys in data.db). Protect it like a password: keep it"
+  info "mode 600, store it encrypted, and never upload or share it."
+  info "Restore steps are inside RESTORE.txt. master.key is critical: without it,"
+  info "stored upstream API keys cannot be decrypted and must be re-entered."
+}
+
+cmd_fan_permissions() {
+  local installer="$APP_DIR/scripts/install-fan-permissions"
+  [[ -x "$installer" ]] || die "Missing fan permission helper: $installer"
+  if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+    exec "$installer" "$@"
+  fi
+  local status_only=0 arg
+  local -a extra=()
+  for arg in "$@"; do
+    if [[ "$arg" == "--status" ]]; then
+      status_only=1
+    else
+      extra+=("$arg")
+    fi
+  done
+  if [[ ${#extra[@]} -gt 0 ]]; then
+    "$installer" --status "${extra[@]}"
+  else
+    "$installer" --status
+  fi
+  if [[ "$status_only" -eq 0 ]]; then
+    info ""
+    info "Fan controls are writable by the service user only after the one-time root install."
+    info "Run this once as root:"
+    if [[ ${#extra[@]} -gt 0 ]]; then
+      info "  $installer ${extra[*]}"
+    else
+      info "  $installer"
+    fi
+  fi
+}
+
+cmd_logs() {
+  command -v journalctl >/dev/null 2>&1 || die "journalctl was not found; service logs are unavailable."
+  local lines=200 follow=1
+  local arg
+  while [[ $# -gt 0 ]]; do
+    arg="$1"
+    case "$arg" in
+      -f|--follow)
+        follow=1
+        shift
+        ;;
+      --no-follow)
+        follow=0
+        shift
+        ;;
+      -n|--lines)
+        [[ $# -ge 2 ]] || { err "Option $arg requires a line count."; exit 2; }
+        lines="$2"
+        shift 2
+        ;;
+      -n*)
+        lines="${arg#-n}"
+        shift
+        ;;
+      --lines=*)
+        lines="${arg#--lines=}"
+        shift
+        ;;
+      -h|--help)
+        usage
+        return 0
+        ;;
+      [0-9]*)
+        lines="$arg"
+        shift
+        ;;
+      *)
+        err "Unknown logs option: $arg"
+        err "Usage: tokenrouter-ctl logs [-f|--no-follow] [lines]"
+        exit 2
+        ;;
+    esac
+  done
+  [[ "$lines" =~ ^[0-9]+$ ]] || { err "Line count must be a non-negative integer: $lines"; exit 2; }
+
+  local -a args=(--user -u "$SERVICE" -n "$lines" --no-pager)
+  if [[ "$follow" == "1" ]]; then
+    args+=(-f)
+  fi
+  local rc=0
+  journalctl "${args[@]}" || rc=$?
+  if [[ $rc -ne 0 && $rc -ne 130 ]]; then
+    err "journalctl failed (exit $rc). Is the systemd user journal available for this user?"
+    exit "$rc"
+  fi
+}
+
+main() {
+  local cmd="${1:-help}"
+  if [[ $# -gt 0 ]]; then
+    shift
+  fi
+  case "$cmd" in
+    start) cmd_start ;;
+    stop) cmd_stop ;;
+    restart) cmd_restart ;;
+    status) cmd_status ;;
+    open) cmd_open ;;
+    app) cmd_app ;;
+    autostart) cmd_autostart "${1:-}" ;;
+    backup) cmd_backup ;;
+    fan-permissions) cmd_fan_permissions "$@" ;;
+    logs) cmd_logs "$@" ;;
+    help|-h|--help) usage ;;
+    *)
+      err "Unknown command: $cmd"
+      printf '\n' >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+}
+
+main "$@"

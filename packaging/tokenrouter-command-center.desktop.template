@@ -1,0 +1,35 @@
+[Desktop Entry]
+Type=Application
+Name=TokenRouter Command Center
+Comment=Local AI gateway, account routing control, and observability dashboard
+Exec=@CTL@ app
+Icon=tokenrouter-command-center
+Terminal=false
+Categories=Development;Network;Utility;
+Keywords=TokenRouter;API;Gateway;OpenAI;Hermes;
+StartupNotify=true
+Actions=open-browser;start;stop;restart;autostart-on;autostart-off;
+
+[Desktop Action open-browser]
+Name=Open in Browser
+Exec=@CTL@ open
+
+[Desktop Action start]
+Name=Start Gateway
+Exec=@CTL@ start
+
+[Desktop Action stop]
+Name=Stop Gateway
+Exec=@CTL@ stop
+
+[Desktop Action restart]
+Name=Restart Gateway
+Exec=@CTL@ restart
+
+[Desktop Action autostart-on]
+Name=Enable Login Autostart
+Exec=@CTL@ autostart on
+
+[Desktop Action autostart-off]
+Name=Disable Login Autostart
+Exec=@CTL@ autostart off
