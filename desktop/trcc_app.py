@@ -154,9 +154,16 @@ def main() -> int:
     try:
         import gi
 
+        gi.require_version("Gdk", "3.0")
         gi.require_version("Gtk", "3.0")
         gi.require_version("WebKit2", "4.1")
-        from gi.repository import Gio, GLib, Gtk, WebKit2
+        from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
+
+        # Match the installed desktop file so KDE and other Wayland panels
+        # show the app icon and name on the taskbar instead of a generic one.
+        GLib.set_prgname(ICON_NAME)
+        Gdk.set_program_class(ICON_NAME)
+        Gtk.Window.set_default_icon_name(ICON_NAME)
     except Exception as exc:
         sys.stderr.write(
             f"Native window is not available ({exc}); opening the browser instead.\n"

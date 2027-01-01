@@ -34,7 +34,6 @@ tar -C "$ROOT" \
   --exclude='*.pyc' \
   --exclude='data' \
   --exclude='.cloud-attachments' \
-  --exclude='.freebuff' \
   -cf - . | tar -C "$APP_SRC" -xf -
 
 if command -v uv >/dev/null 2>&1; then
@@ -88,7 +87,6 @@ tar -C "$ROOT" \
   --exclude='*.pyc' \
   --exclude='data' \
   --exclude='.cloud-attachments' \
-  --exclude='.freebuff' \
   -czf "$OUT_DIR/$SOURCE_NAME" .
 
 if command -v zip >/dev/null 2>&1; then
@@ -96,7 +94,7 @@ if command -v zip >/dev/null 2>&1; then
   rm -f "$OUT_DIR/$SOURCE_ZIP"
   (cd "$ROOT" && zip -rq "$OUT_DIR/$SOURCE_ZIP" . \
     -x '.venv/*' '.git/*' '*/node_modules/*' '*/__pycache__/*' '*.pyc' \
-       '.pytest_cache/*' '*/data/*' '.cloud-attachments/*' '.freebuff/*') || rm -f "$OUT_DIR/$SOURCE_ZIP"
+       '.pytest_cache/*' '*/data/*' '.cloud-attachments/*') || rm -f "$OUT_DIR/$SOURCE_ZIP"
 else
   echo "!! zip not found. Skipping source zip." >&2
 fi
