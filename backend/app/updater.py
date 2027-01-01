@@ -587,3 +587,5 @@ async def auto_update_loop(state: Any) -> None:
             raise
         except Exception as exc:  # noqa: BLE001 - keep the loop alive
             logger.warning("Auto update check failed: %s", type(exc).__name__)
+
+# Git auto-update smoke-test marker (harmless).
