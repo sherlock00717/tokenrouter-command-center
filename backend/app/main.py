@@ -199,6 +199,7 @@ def create_app(
         router as local_llm_router,
     )
     from .proxy_recheck import recheck_loop
+    from .updater import auto_update_loop, router as update_router
 
     state.gateway = GatewayEngine(state, upstream_transport=upstream_transport)
 
@@ -208,6 +209,7 @@ def create_app(
         _record_heartbeat(state)
         state.heartbeat_task = asyncio.create_task(_heartbeat_loop(state), name="trcc-heartbeat")
         state.proxy_recheck_task = asyncio.create_task(recheck_loop(state), name="trcc-proxy-recheck")
+        state.auto_update_task = asyncio.create_task(auto_update_loop(state), name="trcc-auto-update")
         if refresh_on_start_enabled():
             state.local_llm_task = asyncio.create_task(
                 local_llm_launch_refresh(state), name="trcc-local-llm-refresh"
@@ -237,6 +239,13 @@ def create_app(
                 except (asyncio.CancelledError, Exception):
                     pass
             task = state.local_llm_task
+            if task is not None:
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
+            task = state.auto_update_task
             if task is not None:
                 task.cancel()
                 try:
@@ -300,6 +309,7 @@ def create_app(
         return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
     app.include_router(api_router)
+    app.include_router(update_router)
     app.include_router(device_router)
     app.include_router(local_llm_router)
     app.include_router(fans_router)

@@ -3,7 +3,9 @@ import {
   CircleAlert,
   CircleCheck,
   Clock,
+  Download,
   Gauge,
+  GitBranch,
   HeartPulse,
   Info,
   Loader2,
@@ -28,9 +30,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { settingsApi, systemApi } from "@/lib/api";
+import { settingsApi, systemApi, updateApi } from "@/lib/api";
 import { SYSTEMD_UNIT } from "@/lib/constants";
-import type { ServiceState, Settings, SettingsKey, SettingsPatch } from "@/lib/types";
+import type { ServiceState, Settings, SettingsKey, SettingsPatch, UpdateStatusResponse } from "@/lib/types";
 import { cn, formatRelative, getErrorMessage } from "@/lib/utils";
 
 type FormValues = Record<SettingsKey, string>;
@@ -47,6 +49,7 @@ const FIELD_LABELS: Record<SettingsKey, string> = {
   retry_after_max_wait_seconds: "Max Retry-After wait",
   provider_cooldown_seconds: "Provider cooldown",
   health_check_interval_seconds: "Health check interval",
+  auto_update_from_git: "Auto update from git",
 };
 
 function toForm(settings: Settings): FormValues {
@@ -62,6 +65,7 @@ function toForm(settings: Settings): FormValues {
     retry_after_max_wait_seconds: String(settings.retry_after_max_wait_seconds),
     provider_cooldown_seconds: String(settings.provider_cooldown_seconds),
     health_check_interval_seconds: String(settings.health_check_interval_seconds),
+    auto_update_from_git: String(settings.auto_update_from_git),
   };
 }
 
@@ -91,6 +95,7 @@ function parseForm(values: FormValues): { patch: SettingsPatch | null; errors: s
     retry_after_max_wait_seconds: { integer: false, min: 0, max: 300, label: FIELD_LABELS.retry_after_max_wait_seconds },
     provider_cooldown_seconds: { integer: false, min: 1, max: 3600, label: FIELD_LABELS.provider_cooldown_seconds },
     health_check_interval_seconds: { integer: true, min: 0, max: 86400, label: FIELD_LABELS.health_check_interval_seconds },
+    auto_update_from_git: { integer: true, min: 0, max: 1, label: FIELD_LABELS.auto_update_from_git },
   };
   for (const key of Object.keys(specs) as SettingsKey[]) {
     const raw = values[key].trim();
@@ -196,6 +201,12 @@ export function SettingsPage() {
   const [serviceError, setServiceError] = React.useState<string | null>(null);
   const [autostartBusy, setAutostartBusy] = React.useState(false);
   const [nowMs, setNowMs] = React.useState(() => Date.now());
+  const [updateData, setUpdateData] = React.useState<UpdateStatusResponse | null>(null);
+  const [updateLoading, setUpdateLoading] = React.useState(true);
+  const [updateChecking, setUpdateChecking] = React.useState(false);
+  const [updateApplying, setUpdateApplying] = React.useState(false);
+  const [updateError, setUpdateError] = React.useState<string | null>(null);
+  const [autoUpdateBusy, setAutoUpdateBusy] = React.useState(false);
 
   const loadSettings = React.useCallback(async (signal?: AbortSignal) => {
     try {
@@ -224,12 +235,45 @@ export function SettingsPage() {
     }
   }, []);
 
+  const loadUpdate = React.useCallback(async (signal?: AbortSignal, fetchRemote = false) => {
+    try {
+      const next = fetchRemote ? await updateApi.check() : await updateApi.status(signal);
+      if (signal?.aborted) return;
+      setUpdateData(next);
+      setUpdateError(null);
+      setUpdateApplying(next.job.running);
+    } catch (err) {
+      if (signal?.aborted) return;
+      setUpdateError(getErrorMessage(err, "Could not read the update state."));
+    } finally {
+      if (!signal?.aborted) {
+        setUpdateLoading(false);
+        setUpdateChecking(false);
+      }
+    }
+  }, []);
+
   React.useEffect(() => {
     const controller = new AbortController();
     void loadSettings(controller.signal);
     void loadService(controller.signal);
+    void loadUpdate(controller.signal, true);
     return () => controller.abort();
-  }, [loadSettings, loadService]);
+  }, [loadSettings, loadService, loadUpdate]);
+
+  React.useEffect(() => {
+    if (!updateData?.job.running) return;
+    const id = window.setInterval(() => {
+      void updateApi
+        .status()
+        .then((next) => {
+          setUpdateData(next);
+          if (!next.job.running) setUpdateApplying(false);
+        })
+        .catch(() => undefined);
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [updateData?.job.running]);
 
   React.useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 5000);
@@ -292,6 +336,52 @@ export function SettingsPage() {
       void loadService();
     } finally {
       setAutostartBusy(false);
+    }
+  };
+
+  const handleCheckUpdate = async () => {
+    if (updateChecking || updateApplying) return;
+    setUpdateChecking(true);
+    await loadUpdate(undefined, true);
+  };
+
+  const handleApplyUpdate = async () => {
+    if (updateApplying) return;
+    setUpdateApplying(true);
+    setUpdateError(null);
+    try {
+      const res = await updateApi.apply();
+      setUpdateData({ status: res.status, job: res.job });
+      if (res.started) {
+        toast.success("Update started", { description: res.message });
+      } else {
+        setUpdateApplying(false);
+        toast.success("Already up to date", { description: res.message });
+      }
+    } catch (err) {
+      setUpdateApplying(false);
+      const message = getErrorMessage(err, "Could not start the update.");
+      setUpdateError(message);
+      toast.error("Could not start the update", { description: message });
+    }
+  };
+
+  const handleAutoUpdate = async (enabled: boolean) => {
+    if (autoUpdateBusy) return;
+    setAutoUpdateBusy(true);
+    try {
+      const next = await settingsApi.update({ auto_update_from_git: enabled ? 1 : 0 });
+      setSettings(next);
+      setForm((prev) => (prev ? { ...prev, auto_update_from_git: String(enabled ? 1 : 0) } : prev));
+      toast.success(enabled ? "Auto update enabled" : "Auto update disabled", {
+        description: enabled
+          ? "The app checks git every 6 hours and installs new commits."
+          : "The app no longer updates itself automatically.",
+      });
+    } catch (err) {
+      toast.error("Could not change auto update", { description: getErrorMessage(err) });
+    } finally {
+      setAutoUpdateBusy(false);
     }
   };
 
@@ -482,7 +572,7 @@ export function SettingsPage() {
               <SettingGroup
                 icon={TimerReset}
                 title="Cooldown"
-                description="When a provider keeps returning 429 or 503 after all retries, the gateway pauses that provider instead of switching accounts."
+                description="When an account keeps returning 429 or 503 after all retries, the gateway pauses that account instead of switching accounts. A provider with one active account pauses the whole provider."
               >
                 {cooldownSpecs.map((spec) => (
                   <NumberSetting
@@ -606,6 +696,154 @@ export function SettingsPage() {
           </>
         ) : null}
       </form>
+
+      {/* Software update from git */}
+      <Card>
+        <CardHeader className="flex-row items-start justify-between gap-3 pb-3">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-[13px]">
+              <GitBranch className="h-4 w-4 text-violet-300" />
+              Software update from git
+            </CardTitle>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
+              This feature checks the git remote for new commits and can install them. It works only when the app runs
+              from a git checkout with no local changes. Backend dependencies are installed when requirements change,
+              and the dashboard is rebuilt when frontend files change.
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void handleCheckUpdate()}
+            disabled={updateChecking || updateApplying}
+          >
+            {updateChecking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+            Check for updates
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {updateError ? (
+            <p className="flex items-start gap-2 rounded-lg border border-amber-400/20 bg-amber-400/[0.05] px-3 py-2 text-[11.5px] text-amber-100/90">
+              <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+              {updateError}
+            </p>
+          ) : null}
+          {updateLoading && !updateData ? (
+            <Skeleton className="h-[120px] rounded-xl" />
+          ) : updateData ? (
+            <>
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="panel-inset px-3 py-2.5">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground/70">Current commit</p>
+                  <p className="mt-1 truncate font-mono text-[11.5px] text-slate-100" title={updateData.status.current_subject ?? undefined}>
+                    {updateData.status.current_short ?? "—"} {updateData.status.current_subject ? `· ${updateData.status.current_subject}` : ""}
+                  </p>
+                </div>
+                <div className="panel-inset px-3 py-2.5">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground/70">Branch</p>
+                  <p className="mt-1 truncate font-mono text-[11.5px] text-slate-100">{updateData.status.branch ?? "—"}</p>
+                </div>
+                <div className="panel-inset px-3 py-2.5">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground/70">Remote</p>
+                  <p className="mt-1 truncate font-mono text-[11px] text-slate-100" title={updateData.status.repo_url ?? undefined}>
+                    {updateData.status.repo_url ?? "—"}
+                  </p>
+                </div>
+                <div className="panel-inset px-3 py-2.5">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground/70">Latest commit</p>
+                  <p className="mt-1 truncate font-mono text-[11.5px] text-slate-100" title={updateData.status.remote_subject ?? undefined}>
+                    {updateData.status.remote_short ?? "—"} {updateData.status.remote_subject ? `· ${updateData.status.remote_subject}` : ""}
+                  </p>
+                </div>
+              </div>
+              {updateData.status.error ? (
+                <p className="flex items-start gap-2 rounded-lg border border-amber-400/20 bg-amber-400/[0.05] px-3 py-2 text-[11.5px] text-amber-100/90">
+                  <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+                  {updateData.status.error}
+                </p>
+              ) : null}
+              {updateData.status.update_available ? (
+                <div className="space-y-2 rounded-xl border border-violet-400/20 bg-violet-400/[0.05] px-3.5 py-3">
+                  <p className="flex items-center gap-2 text-[12.5px] font-medium text-violet-100">
+                    <Download className="h-4 w-4 text-violet-300" />
+                    {updateData.status.behind} new commit{updateData.status.behind === 1 ? "" : "s"} available
+                  </p>
+                  {updateData.status.commits.length > 0 ? (
+                    <ul className="list-disc space-y-0.5 pl-5 text-[11.5px] text-muted-foreground">
+                      {updateData.status.commits.map((c) => (
+                        <li key={c.commit}>
+                          <span className="font-mono text-slate-300">{c.commit}</span> {c.subject}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : updateData.status.is_git_repo && !updateData.status.error ? (
+                <p className="flex items-center gap-2 text-[12px] text-emerald-300/90">
+                  <CircleCheck className="h-4 w-4" /> Up to date.
+                </p>
+              ) : null}
+              {updateData.job.phase !== "idle" ? (
+                <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-3.5 py-3 text-[11.5px]">
+                  <p className="font-medium text-slate-200">
+                    {updateData.job.running ? <Loader2 className="mr-1.5 inline h-3.5 w-3.5 animate-spin" /> : null}
+                    {updateData.job.message}
+                  </p>
+                  {updateData.job.error ? <p className="mt-1 text-rose-200">{updateData.job.error}</p> : null}
+                  {updateData.job.updated && !updateData.job.running ? (
+                    <p className="mt-1 text-emerald-300/90">
+                      {updateData.job.restarting
+                        ? "The service is restarting. Reload this page in a moment."
+                        : updateData.job.restart_required
+                          ? "Restart the app to use the new version."
+                          : ""}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              <div className="flex flex-col gap-3 rounded-xl border border-white/[0.07] bg-white/[0.02] px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-2.5">
+                  <GitBranch className="mt-0.5 h-4 w-4 shrink-0 text-violet-300" />
+                  <div>
+                    <p className="text-[12.5px] font-medium text-slate-200">Auto update from git</p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                      {settings?.auto_update_from_git === 1
+                        ? "On. The app checks git every 6 hours and installs a new commit when the checkout is clean."
+                        : "Off. Use Check for updates and Update now to update by hand."}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Switch
+                    checked={settings?.auto_update_from_git === 1}
+                    onCheckedChange={(checked) => void handleAutoUpdate(checked)}
+                    disabled={!settings || autoUpdateBusy || updateApplying}
+                    aria-label="Auto update from git"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="default"
+                  size="sm"
+                  onClick={() => void handleApplyUpdate()}
+                  disabled={!updateData.status.update_available || !updateData.status.can_update || updateApplying || updateData.job.running}
+                >
+                  {updateApplying || updateData.job.running ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  {updateApplying || updateData.job.running ? "Updating…" : "Update now"}
+                </Button>
+                <p className="text-[11px] text-muted-foreground">
+                  Updates run with fixed git commands. A running update restarts the service after it finishes.
+                </p>
+              </div>
+            </>
+          ) : null}
+        </CardContent>
+      </Card>
 
       {/* Service management */}
       <Card>

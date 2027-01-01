@@ -315,7 +315,9 @@ class GatewayEngine:
                 "UPDATE provider_state SET cooldown_until = 0, cooldown_reason = NULL"
             )
         else:
-            self._cooldowns.pop(provider, None)
+            prefix = f"{provider} (account "
+            for key in [k for k in self._cooldowns if k == provider or k.startswith(prefix)]:
+                self._cooldowns.pop(key, None)
             self.state.db.execute(
                 "UPDATE provider_state SET cooldown_until = 0, cooldown_reason = NULL WHERE provider = ?",
                 (provider,),
@@ -445,6 +447,28 @@ class GatewayEngine:
         accounts = self._active_accounts()
         return accounts[0] if accounts else None
 
+    def _cooldown_scope(self, provider: str, account_id: int | None) -> str:
+        """Return the cooldown key for a provider/account pair.
+
+        A provider label with several active accounts means several independent
+        API keys. Rate limiting applies per key, so the cooldown must apply to the
+        limited account only. With a single active account, keep the provider label
+        as the key so provider monitoring and manual clearing stay the same.
+        """
+        if account_id is None:
+            return provider
+        count = int(
+            self.state.db.scalar(
+                "SELECT COUNT(*) FROM accounts WHERE provider = ? AND enabled = 1 AND is_active = 1",
+                (provider,),
+                0,
+            )
+            or 0
+        )
+        if count <= 1:
+            return provider
+        return f"{provider} (account {int(account_id)})"
+
     def _within_hard_stops(self, account: dict[str, Any], now: float) -> bool:
         aid = int(account["id"])
         daily_limit = account.get("daily_token_limit")
@@ -508,13 +532,19 @@ class GatewayEngine:
                         start = index
                         break
             chosen: dict[str, Any] | None = None
+            fallback: dict[str, Any] | None = None
             for offset in range(len(ordered)):
                 account = ordered[(start + offset) % len(ordered)]
-                if self._within_hard_stops(account, now):
+                if not self._within_hard_stops(account, now):
+                    continue
+                if fallback is None:
+                    fallback = account
+                scope = self._cooldown_scope(str(account["provider"]), int(account["id"]))
+                if self._cooldown_active(scope) is None:
                     chosen = account
                     break
             if chosen is None:
-                chosen = ordered[start]
+                chosen = fallback if fallback is not None else ordered[start]
             self._last_selected_account_id = int(chosen["id"])
             return chosen, str(chosen["model"])
 
@@ -751,6 +781,7 @@ class GatewayEngine:
             fields["last_health_ok_at"] = now
         self._update_provider(ctx.provider, fields)
         self._cooldowns.pop(ctx.provider, None)
+        self._cooldowns.pop(self._cooldown_scope(ctx.provider, ctx.account_id), None)
         self._update_account_success(ctx.account_id, status=status, latency_ms=latency_ms)
 
     def _record_provider_failure(
@@ -778,10 +809,13 @@ class GatewayEngine:
         if headers:
             fields["rate_limit_headers"] = self._serialize_rate_headers(headers)
         if cooldown_until is not None:
-            fields["cooldown_until"] = float(cooldown_until)
-            fields["cooldown_reason"] = redact_text(cooldown_reason or "", limit=200) if cooldown_reason else None
+            scope = self._cooldown_scope(ctx.provider, ctx.account_id)
+            clean_reason = redact_text(cooldown_reason or "", limit=200) if cooldown_reason else None
+            if scope == ctx.provider:
+                fields["cooldown_until"] = float(cooldown_until)
+                fields["cooldown_reason"] = clean_reason
             if cooldown_until > now:
-                self._cooldowns[ctx.provider] = (
+                self._cooldowns[scope] = (
                     float(cooldown_until),
                     int(provider_status if provider_status is not None else status),
                     cooldown_reason or "",
@@ -841,17 +875,24 @@ class GatewayEngine:
         return entry
 
     def _check_cooldown(self, ctx: _RequestContext) -> _Outcome | None:
-        entry = self._cooldown_active(ctx.provider)
+        scope = self._cooldown_scope(ctx.provider, ctx.account_id)
+        entry = self._cooldown_active(scope)
         if entry is None:
             return None
         until, status, reason = entry
         remaining = max(0.0, until - time.time())
         secs = int(math.ceil(remaining))
         code_status = status if status in (429, 503) else 429
-        message = (
-            f"Provider {ctx.provider} is cooling down for {secs}s after HTTP {code_status}; "
-            "not retrying on another account."
-        )
+        if scope == ctx.provider:
+            message = (
+                f"Provider {ctx.provider} is cooling down for {secs}s after HTTP {code_status}; "
+                "not retrying on another account."
+            )
+        else:
+            message = (
+                f"Account '{ctx.account_name}' on provider {ctx.provider} is cooling down for "
+                f"{secs}s after HTTP {code_status}; not retrying on another account."
+            )
         return self._fail_local(
             ctx, status=status if status in (429, 503) else 429, code="provider_cooldown",
             message=message, retry_after=float(max(1, secs)),
@@ -1195,18 +1236,27 @@ class GatewayEngine:
             logger.warning("Failed to update upstream attempt %s", attempt_id)
         return duration_ms
 
-    def _set_cooldown(self, provider: str, until: float, status: int, reason: str) -> None:
+    def _set_cooldown(
+        self,
+        provider: str,
+        until: float,
+        status: int,
+        reason: str,
+        account_id: int | None = None,
+    ) -> None:
         now = time.time()
         clean_reason = redact_text(reason, limit=200)
+        scope = self._cooldown_scope(provider, account_id)
         if until > now:
-            self._cooldowns[provider] = (float(until), int(status), clean_reason)
-        self._update_provider(
-            provider,
-            {
-                "cooldown_until": float(until),
-                "cooldown_reason": clean_reason,
-            },
-        )
+            self._cooldowns[scope] = (float(until), int(status), clean_reason)
+        if scope == provider:
+            self._update_provider(
+                provider,
+                {
+                    "cooldown_until": float(until),
+                    "cooldown_reason": clean_reason,
+                },
+            )
 
     @staticmethod
     def _merge_stream_options(body: dict[str, Any]) -> dict[str, Any]:
@@ -1972,7 +2022,9 @@ class GatewayEngine:
                             f"HTTP {status} from provider; retrying in "
                             f"{self._fmt_seconds(delay)}s"
                         )
-                        self._set_cooldown(ctx.provider, now + delay, status, reason)
+                        self._set_cooldown(
+                            ctx.provider, now + delay, status, reason, account_id=ctx.account_id
+                        )
                         logger.info(
                             "Provider %s returned HTTP %s on attempt %s/%s; retrying in %.2fs",
                             ctx.provider,
@@ -2018,7 +2070,9 @@ class GatewayEngine:
                     )
                     ctx.last_error = message
                     ctx.last_error_code = final_code
-                    self._set_cooldown(ctx.provider, until, status, reason)
+                    self._set_cooldown(
+                        ctx.provider, until, status, reason, account_id=ctx.account_id
+                    )
                     self._record_provider_failure(
                         ctx,
                         status=status,

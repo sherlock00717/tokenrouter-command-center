@@ -540,6 +540,7 @@ def _monitoring_account(
     now: float,
     ps_by_provider: dict[str, dict[str, Any]],
     active_by_account: dict[int, int] | None = None,
+    account_cooldowns: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     account_id = _to_int(row.get("id"))
     provider = row.get("provider") or ""
@@ -622,6 +623,9 @@ def _monitoring_account(
     ps = ps_by_provider.get(provider)
     cooldown_until = _to_float(ps.get("cooldown_until")) if ps else 0.0
     cooldown_remaining = max(0.0, cooldown_until - now)
+    if account_cooldowns:
+        scoped = _to_float(account_cooldowns.get(f"{provider} (account {account_id})") or 0.0)
+        cooldown_remaining = max(cooldown_remaining, scoped)
 
     source = row.get("provider_limit_source") or None
     active_now = int((active_by_account or {}).get(account_id, 0))
@@ -861,8 +865,15 @@ def build_monitoring(state: Any) -> dict[str, Any]:
         )
 
     active_by_account = _gateway_active_by_account(state)
+    cooldowns_now: dict[str, float] = {}
+    gateway = getattr(state, "gateway", None)
+    if gateway is not None:
+        try:
+            cooldowns_now = dict(gateway.status_snapshot().get("cooldowns") or {})
+        except Exception:
+            cooldowns_now = {}
     accounts = [
-        _monitoring_account(db, row, now, ps_by_provider, active_by_account)
+        _monitoring_account(db, row, now, ps_by_provider, active_by_account, cooldowns_now)
         for row in account_rows
     ]
 

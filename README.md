@@ -49,7 +49,7 @@ Version **1.0.0** · App ID `io.github.sherlock00717.tokenroutercommandcenter` �
   The script installs a root-owned helper (`/usr/local/lib/tokenrouter-command-center/trcc-fan-perms`) and a narrow udev rule (`/etc/udev/rules.d/99-tokenrouter-fans.rules`) for hwmon `add|change` events. On each hwmon device it sets the owner to the service user and mode `0644` on `pwmN` and `pwmN_enable` files only; it never touches temperature, tachometer or other sensor files. It also applies the change to existing devices at once, so no service restart is needed; refresh the Device page. Options: `--status` shows the rule/helper and pwm ownership (no root needed), `--dry-run` prints the changes, `--user NAME` selects another service user, and `--uninstall` removes the rule/helper and returns pwm controls to root. `tokenrouter-ctl fan-permissions --status` shows the same state and prints the root command when run as a normal user. The app API never runs elevation commands itself; the Device page shows this command when pwm controls are read-only. `uninstall.sh` does not remove a system-wide rule; use `--uninstall` first if you no longer want fan control.
 - **Round-robin across active accounts.** Several accounts can be active at the same time. Each new request goes to the next enabled active account in turn, and accounts over a hard stop are skipped until the limit resets.
 - **Admission controls and hard stops.** Gateway RPM/TPM ceilings, concurrency limit, admission queue with timeout, per-account RPM/TPM quotas, and daily/monthly token hard stops in UTC.
-- **Retry and cooldown handling on the same account only.** Retries on HTTP 429/503 respect `Retry-After` and an end-to-end time budget; a per-provider cooldown prevents hammering a rate-limited provider. No other account is tried during the same request.
+- **Retry and cooldown handling on the same account only.** Retries on HTTP 429/503 respect `Retry-After` and an end-to-end time budget. A cooldown prevents hammering a rate-limited account. When a provider label has more than one active account, the cooldown applies to the limited account only. No other account is tried during the same request.
 - **Live observability dashboard.** React + TypeScript + Tailwind + shadcn-style components + Recharts + Lucide icons. Server-Sent Events (`/api/events`) refresh the dashboard every 2 seconds with no tight polling loops and no external CDNs or web fonts.
 - **Monitoring built on facts, not guesses.** Provider-published limits appear only if you entered them; observed usage comes from real recorded traffic; estimated limits are always `null`.
 - **Request history and export.** Metadata-only history (never prompts or completions) with filters, pagination, and CSV/JSON export.
@@ -202,7 +202,7 @@ Re-run `./install.sh` from the new source tree. It copies updated project files 
    - For manual sign-in, the gateway key is in `~/.local/share/tokenrouter-command-center/gateway.key`. Displaying it with `cat` in a private terminal is the only way to read it outside the Hermes page. Never share it or paste it into untrusted tools.
 2. **Add your upstream account** on the **Accounts** page (or via `POST /api/accounts`):
    - **Name** — a label for your own reference.
-   - **Provider** — optional. Leave it empty to use `Local` for local endpoints or `Custom` for remote endpoints. It is a label used for grouping, monitoring, and per-provider cooldowns.
+   - **Provider** — optional. Leave it empty to use `Local` for local endpoints or `Custom` for remote endpoints. It is a label used for grouping, monitoring, and cooldown scope. One active account on a provider label gets a provider-wide cooldown; several active accounts on one provider label get per-account cooldowns.
    - **Base URL** — the OpenAI-compatible base URL from your provider, for example the URL prefix under which `/chat/completions` is served. The field is intentionally blank and never pre-filled. `https://` is required for remote hosts; plain `http://` is accepted only for `127.0.0.1`, `localhost`, and `::1`. Embedded credentials, query strings, and fragments are rejected; a trailing slash is stripped.
    - **Model** — the model ID used for requests, for example a local Ollama model name or the exact model ID your provider documents.
    - **API key** — your upstream provider key. It is encrypted immediately and is write-only from then on. Editing an account with a blank key keeps the existing key.
@@ -224,7 +224,7 @@ TokenRouter Command Center spreads requests across **all enabled active accounts
 - **Multiple active accounts.** Any number of accounts can have `is_active = 1`. For the gateway to send traffic to an account, it must also be enabled (`is_active = 1 AND enabled = 1`). Every new enabled account joins the rotation automatically; **Deactivate** or disabling removes it. Activating an inactive account adds it back without clearing the others.
 - **Round-robin per request.** Each new request is sent to the next enabled active account in account-ID order, so traffic is shared evenly. One request stays on its selected account for all retries; the account is never changed mid-request.
 - **Hard stops and skipped accounts are local.** Per-account daily and monthly token limits (UTC day and UTC calendar month, computed from completed requests of every kind) are hard stops. If the next account in the rotation is over a hard stop, the gateway picks the next active account that is under its limits; if every active account is over a limit, the request fails with HTTP 429 `account_quota_exhausted` and `Retry-After` until reset.
-- **Retries stay on the same account.** HTTP 429 and 503 responses from the upstream provider may be retried (bounded by `max_retries`) against the same account only. A per-provider cooldown applies to all accounts using that provider label, and new requests fail fast during the cooldown.
+- **Retries stay on the same account.** HTTP 429 and 503 responses from the upstream provider may be retried (bounded by `max_retries`) against the same account only. A cooldown applies to the provider label when it has one active account, or to the limited account when the provider label has several active accounts. New requests skip a cooling account and fail fast only when no active account is available.
 - **No quota pooling or invented limits.** Limits remain per account and are never added together. Provider-published limits are only the values you enter plus rate-limit headers the provider actually returns. Base URLs are never hard-coded to an unverified endpoint, and the app never estimates provider limits.
 - **Compliance is your responsibility.** You are responsible for configuring only accounts and API keys you are authorized to use and for complying with your provider's terms of service, acceptable-use policies, rate limits, and quota rules. This tool does not create accounts, does not bypass provider rate limits or access controls, does not disguise traffic, and does not scrape or share free-tier quotas. It simply stops and informs you when limits are reached.
 
@@ -334,15 +334,15 @@ Before queueing (and again before any upstream call), the engine checks the sele
 
 Account selection skips accounts that are already over a limit. If the selected account reaches its limit before the upstream call, the request fails with `429 account_quota_exhausted`, a clear message including used/limit and reset time, and `Retry-After` seconds until reset. No upstream call is made and the request row is recorded as failed. If every active account is over a limit, the selected account's quota error is returned. Limits reset automatically at 00:00 UTC (day) or the first day of the next UTC month.
 
-### Per-provider cooldown
+### Cooldown scope
 
-Each provider label has cooldown state persisted in `provider_state` and mirrored in memory, because a provider's rate limiting usually applies across its accounts:
+Each provider label has cooldown state persisted in `provider_state` and mirrored in memory. When the label has several active accounts, each account has its own API key, so rate limits usually apply per key. In that case the cooldown is scoped to the limited account and does not block the other accounts of that label.
 
-- A retry sets the provider cooldown until the retry delay elapses; the owning request sleeps inside its own slot while other requests for that provider fail fast.
-- Giving up after a 429/503 sets cooldown to `max(Retry-After or 0, provider_cooldown_seconds)`.
-- While a cooldown is active, new requests fail fast without an upstream call: HTTP 429 with code `provider_cooldown` after a 429 cooldown, or HTTP 503 with code `provider_cooldown` after a 503 cooldown (message includes provider name, remaining seconds, and the HTTP status that triggered it, and states that no other account was retried).
-- A successful request clears the cooldown. Automatic expiry is also evaluated on each request.
-- You can clear a cooldown manually from Monitoring or with `POST /api/monitoring/providers/{provider}/clear-cooldown` (an explicit admin action). Activating another account never resets provider cooldown state.
+- A retry sets the cooldown for the account until the retry delay elapses; the owning request sleeps inside its own slot while other requests skip that account. With only one active account on the provider label, the provider label itself is cooled down and new requests fail fast.
+- Giving up after a 429/503 sets the cooldown to `max(Retry-After or 0, provider_cooldown_seconds)`.
+- While the account cooldown is active, new requests skip that account. While the provider cooldown is active, new requests fail fast without an upstream call: HTTP 429 with code `provider_cooldown` after a 429 cooldown, or HTTP 503 with code `provider_cooldown` after a 503 cooldown (message includes provider or account name, remaining seconds, and the HTTP status that triggered it, and states that no other account was retried).
+- A successful request clears the cooldown of its account. Automatic expiry is also evaluated on each request.
+- You can clear a cooldown manually from Monitoring or with `POST /api/monitoring/providers/{provider}/clear-cooldown` (an explicit admin action). This clears the provider cooldown and all account cooldowns for that provider.
 
 ### Retries, backoff, and errors
 
@@ -445,6 +445,28 @@ This is an estimate of **local gateway process liveness**, not provider uptime, 
 - Request history stores metadata only; prompt and completion content is never persisted, so the app cannot show or analyze message text.
 
 ---
+
+## Update from git
+
+The **Settings** page has a **Software update from git** card. It shows the current commit, branch, remote URL, latest remote commit, and new commits. It works only when the app runs from a git checkout (the app directory has `.git`) and the tracked files have no local changes.
+
+| Endpoint | Auth | Purpose |
+| --- | --- | --- |
+| `GET /api/update/status` | Read | Local git state and last update job. Does not contact the remote. |
+| `POST /api/update/check` | Mutation | Runs `git fetch origin` and returns the update state. |
+| `POST /api/update/apply` | Mutation | Starts a background update. Returns `409` when the checkout is dirty, has local commits ahead of the remote, or an update is already running. Returns `started: false` when already up to date. |
+
+Update steps:
+
+1. Check that the checkout is a git work tree on a branch, with no tracked local changes.
+2. Run `git fetch origin`, then `git merge --ff-only origin/<branch>` (or `origin/main` when that branch ref does not exist).
+3. When `requirements.txt` changed, run `uv pip install --python <venv python> -r requirements.txt` (falls back to `<venv python> -m pip install -r requirements.txt`).
+4. When files under `frontend/` changed (excluding `frontend/dist/`), run `npm ci` if `node_modules` is missing, then `npm run build`.
+5. When the systemd user service is active, restart it after the update finishes. Set `TRCC_UPDATE_NO_RESTART=1` to turn this off. Without an active service the UI asks you to restart the app.
+
+The `auto_update_from_git` setting (0 = off, default; 1 = on) turns on a background check every 6 hours. When on, a new remote commit is applied automatically if the checkout is clean. Configure the interval with `TRCC_UPDATE_CHECK_INTERVAL_SECONDS` (minimum 30, default 21600). Set `TRCC_UPDATE_APP_DIR` to point the updater at another checkout directory.
+
+Release zip and AppImage installs do not include `.git`, so this card reports that the install is not a git checkout. A source install copied by `install.sh` keeps `.git` when the source directory had it.
 
 ## Health checks
 
@@ -686,7 +708,7 @@ The request body (`AccountPayload`, used by both create and update; unknown fiel
 | `GET` | `/api/events?minutes=60` | Session or Bearer | Server-Sent Events (`text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`). Sends `retry: 3000`, an immediate `event: metrics` with the dashboard JSON, then repeats every 2 seconds until the client disconnects. Uses the session cookie (EventSource cannot send custom headers). |
 | `GET` | `/api/monitoring` | Session or Bearer | Monitoring snapshot: gateway limits, `estimated_limits: null`, providers, accounts, health-check info. |
 | `POST` | `/api/monitoring/health-check` | Mutation | Runs one real health check against the next active account in the rotation. Returns `{ran: true, result}` or `{ran: false, result: null, message}` if no active account exists. |
-| `POST` | `/api/monitoring/providers/{provider}/clear-cooldown` | Mutation | Clears provider cooldown in memory and in SQLite; returns the gateway status snapshot `{active_requests, queued_requests, cooldowns}`. |
+| `POST` | `/api/monitoring/providers/{provider}/clear-cooldown` | Mutation | Clears provider and per-account cooldowns for that provider in memory and in SQLite; returns the gateway status snapshot `{active_requests, queued_requests, cooldowns}`. |
 
 ### History
 

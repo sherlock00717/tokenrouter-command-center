@@ -40,6 +40,10 @@ class AppState:
     # In-memory local LLM launch refresh task and active request counts.
     local_llm_task: Any = None
     local_llm_active: dict[str, int] = field(default_factory=dict)
+    # In-memory git update job and background task (never stored).
+    update_job: dict[str, Any] | None = None
+    update_task: Any = None
+    auto_update_task: Any = None
 
 
 # ---------------------------------------------------------------------------

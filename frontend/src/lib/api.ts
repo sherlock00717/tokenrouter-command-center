@@ -50,6 +50,8 @@ import type {
   ServiceHealth,
   ServiceState,
   Settings,
+  UpdateApplyResponse,
+  UpdateStatusResponse,
   SettingsPatch,
   TestResult,
 } from "./types";
@@ -588,6 +590,15 @@ export const systemApi = {
     apiRequest<ServiceState>("/system/autostart", { method: "POST", body: { enabled } }),
 };
 
+export const updateApi = {
+  /** GET /api/update/status — local git state and last update job (no fetch). */
+  status: (signal?: AbortSignal) => apiRequest<UpdateStatusResponse>("/update/status", { signal }),
+  /** POST /api/update/check — fetch the remote and return the git state. */
+  check: () => apiRequest<UpdateStatusResponse>("/update/check", { method: "POST" }),
+  /** POST /api/update/apply — start a background git update job. */
+  apply: () => apiRequest<UpdateApplyResponse>("/update/apply", { method: "POST" }),
+};
+
 export const hostApi = {
   /** GET /api/host/stats — live CPU, memory, GPU and temperature readings. */
   stats: (signal?: AbortSignal) => apiRequest<HostStatsResponse>("/host/stats", { signal }),
@@ -641,6 +652,7 @@ export const api = {
   history: historyApi,
   hermes: hermesApi,
   system: systemApi,
+  update: updateApi,
   host: hostApi,
   network: networkApi,
   health: healthApi,

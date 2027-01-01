@@ -458,7 +458,7 @@ def test_no_switch_mid_request_and_next_request_uses_next_account(env):
     assert _account_row(env, b["id"])["connection_status"] == "connected"
 
 
-def test_cooldown_is_enforced_per_provider_across_manual_switch(env):
+def test_cooldown_is_scoped_per_account_when_provider_has_multiple_accounts(env):
     shared_a = env.add_active_account(
         "Shared A", provider="SharedProvider", base_url=UPSTREAM_BASE, api_key=UPSTREAM_KEY
     )
@@ -479,7 +479,7 @@ def test_cooldown_is_enforced_per_provider_across_manual_switch(env):
         if rec.origin == "http://127.0.0.1:9001":
             return error_response(429, "shared provider limited")
         if rec.origin == "http://127.0.0.1:9003":
-            return ok_chat_response(content="shared D should not be called")
+            return ok_chat_response(content="shared D served")
         if rec.origin == "http://127.0.0.1:9002":
             return ok_chat_response(content="other provider ok")
         return error_response(500, "unexpected")
@@ -490,34 +490,23 @@ def test_cooldown_is_enforced_per_provider_across_manual_switch(env):
     assert_openai_error(resp, status=429, code=RATE_LIMIT_GIVEUP_CODES)
     assert env.transport.call_count == 3
     assert all(r.origin == "http://127.0.0.1:9001" for r in env.transport.requests)
-    assert _provider_row(env, "SharedProvider")["cooldown_until"] > time.time()
+    # The limited account is cooling down; the provider is not blocked as a whole.
+    scope = f"SharedProvider (account {shared_a['id']})"
+    assert env.state.gateway.status_snapshot()["cooldowns"].get(scope, 0) > 0
+    assert _provider_row(env, "SharedProvider")["cooldown_until"] <= time.time()
 
-    # Activating a different account on the *same* provider does not bypass
-    # that provider's cooldown.
-    act = env.client.post(
-        f"/api/accounts/{shared_d['id']}/activate", headers=env.gateway_headers
-    )
-    assert act.status_code == 200, act.text
+    # The next request skips the cooling account and uses the other account
+    # with the same provider label. No upstream call goes to the cooling one.
     resp2 = env.chat()
-    err2 = assert_openai_error(resp2, status=429, code="provider_cooldown")
-    assert "SharedProvider" in err2["message"]
-    assert "not retrying on another account" in err2["message"].lower()
-    assert_retry_after(resp2, minimum=1)
-    assert env.transport.call_count == 3, "cooldown local block must not call upstream"
-    assert _account_row(env, shared_d["id"])["last_status"] is None
-    assert _account_row(env, shared_d["id"])["connection_status"] == "unknown"
+    assert resp2.status_code == 200, resp2.text
+    assert resp2.json()["choices"][0]["message"]["content"] == "shared D served"
+    assert env.transport.call_count == 4
+    assert env.transport.requests[-1].origin == "http://127.0.0.1:9003"
+    assert _account_row(env, shared_a["id"])["connection_status"] == "rate_limited"
+    assert _account_row(env, shared_d["id"])["connection_status"] == "connected"
 
-    # Manual switch to a different provider works immediately.
-    act2 = env.client.post(
-        f"/api/accounts/{other['id']}/activate", headers=env.gateway_headers
-    )
-    assert act2.status_code == 200, act2.text
+    # A provider with a single active account keeps the provider-wide cooldown.
     resp3 = env.chat()
     assert resp3.status_code == 200, resp3.text
-    assert resp3.json()["choices"][0]["message"]["content"] == "other provider ok"
-    assert env.transport.call_count == 4
     assert env.transport.requests[-1].origin == "http://127.0.0.1:9002"
-    # SharedProvider remains in cooldown; OtherProvider is unaffected.
-    assert _provider_row(env, "SharedProvider")["cooldown_until"] > time.time()
     assert _provider_row(env, "OtherProvider")["cooldown_until"] <= time.time()
-    _ = shared_a

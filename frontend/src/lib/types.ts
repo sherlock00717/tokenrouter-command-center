@@ -62,6 +62,8 @@ export interface Settings {
   provider_cooldown_seconds: number;
   /** 0 = disabled, otherwise at least 30. */
   health_check_interval_seconds: number;
+  /** 1 = check git periodically and auto apply updates, 0 = off. */
+  auto_update_from_git: number;
 }
 
 export type SettingsKey = keyof Settings;
@@ -573,6 +575,63 @@ export interface ServiceHealth {
   service: string;
   version: string;
   time: number | string;
+}
+
+export interface UpdateCommit {
+  commit: string;
+  subject: string;
+  date: string;
+}
+
+export interface UpdateRepoStatus {
+  app_dir: string;
+  git_available: boolean;
+  is_git_repo: boolean;
+  repo_url: string | null;
+  branch: string | null;
+  current_commit: string | null;
+  current_short: string | null;
+  current_subject: string | null;
+  current_date: string | null;
+  remote_commit: string | null;
+  remote_short: string | null;
+  remote_subject: string | null;
+  remote_date: string | null;
+  behind: number;
+  ahead: number;
+  dirty: boolean;
+  dirty_files: number;
+  update_available: boolean;
+  can_update: boolean;
+  commits: UpdateCommit[];
+  checked_at: number;
+  error: string | null;
+}
+
+export interface UpdateJob {
+  running: boolean;
+  phase: string;
+  message: string;
+  error: string | null;
+  auto: boolean;
+  updated: boolean;
+  old_commit: string | null;
+  new_commit: string | null;
+  changed_files: number;
+  restart_required: boolean;
+  restarting: boolean;
+  started_at: number | null;
+  finished_at: number | null;
+}
+
+export interface UpdateStatusResponse {
+  status: UpdateRepoStatus;
+  job: UpdateJob;
+}
+
+export interface UpdateApplyResponse extends UpdateStatusResponse {
+  started: boolean;
+  message: string;
 }
 
 /* ------------------------------------------------------------------ */

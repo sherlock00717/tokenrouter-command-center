@@ -304,6 +304,11 @@ else
       -cf - . | tar -C "$TARGET_APP" -xf -; then
     die "Failed to copy project files to $TARGET_APP."
   fi
+  # Keep .git when the source is a git clone so the installed app can use
+  # the built-in git update feature. Release archives have no .git.
+  if [[ -d "$SRC_DIR/.git" ]]; then
+    cp -a "$SRC_DIR/.git" "$TARGET_APP/.git" || warn "Could not copy .git; git auto-update will be unavailable."
+  fi
   APP_DIR="$(cd "$TARGET_APP" && pwd -P)"
   ok "Project copied to $APP_DIR"
 fi
