@@ -21,7 +21,7 @@ SETTINGS_SPECS: dict[str, dict[str, Any]] = {
     "retry_after_max_wait_seconds": {"kind": "float", "default": 10.0, "min": 0.0, "max": 300.0},
     "provider_cooldown_seconds": {"kind": "float", "default": 30.0, "min": 1.0, "max": 3600.0},
     "health_check_interval_seconds": {"kind": "int", "default": 0, "min": 0, "max": 86400},
-    "auto_update_from_git": {"kind": "int", "default": 0, "min": 0, "max": 1},
+    "auto_update_from_git": {"kind": "int", "default": 1, "min": 0, "max": 1},
 }
 
 SETTINGS_DEFAULTS: dict[str, int | float] = {k: v["default"] for k, v in SETTINGS_SPECS.items()}

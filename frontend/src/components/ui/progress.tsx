@@ -26,7 +26,7 @@ const Progress = React.forwardRef<
     >
       <ProgressPrimitive.Indicator
         className={cn(
-          "h-full rounded-full bg-gradient-to-r from-cyan-400 to-violet-400 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
+          "h-full rounded-full bg-gradient-to-r from-pink-400 to-violet-400 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
           indeterminate && "w-1/3 animate-progress-indeterminate",
           indicatorClassName,
         )}

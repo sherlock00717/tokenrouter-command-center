@@ -1,3 +1,3 @@
 """TokenRouter Command Center backend package."""
 
-__version__ = "1.0.0"
+from .app.config import APP_VERSION as __version__

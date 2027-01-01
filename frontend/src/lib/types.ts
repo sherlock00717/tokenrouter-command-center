@@ -627,6 +627,19 @@ export interface UpdateApplyResponse extends UpdateStatusResponse {
   message: string;
 }
 
+export interface UpdateChangelog {
+  version: string;
+  changes: string[];
+  commits: UpdateCommit[];
+  from_commit: string | null;
+  to_commit: string | null;
+  updated_at: number;
+}
+
+export interface UpdateChangelogResponse {
+  changelog: UpdateChangelog | null;
+}
+
 /* ------------------------------------------------------------------ */
 /* Notifications helper                                                */
 /* ------------------------------------------------------------------ */

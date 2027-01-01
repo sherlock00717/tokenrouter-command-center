@@ -2,7 +2,7 @@
 
 A local-first control plane, OpenAI-compatible routing gateway, and observability dashboard for TokenRouter-style upstream accounts. Enabled active accounts share traffic in round-robin order. It runs entirely on your machine, listens on port `4000`, stores everything in a private local data directory, and never phones home. Other devices on the local network are blocked unless you turn on LAN access in Settings; LAN access turns off after every service restart.
 
-Version **1.0.0** · App ID `io.github.sherlock00717.tokenroutercommandcenter` · Runs on Linux with a systemd user session. Open source under the MIT License (see `LICENSE`).
+Version **1.1.0** · App ID `io.github.sherlock00717.tokenroutercommandcenter` · Runs on Linux with a systemd user session. Open source under the MIT License (see `LICENSE`).
 
 ---
 
@@ -464,7 +464,7 @@ Update steps:
 4. When files under `frontend/` changed (excluding `frontend/dist/`), run `npm ci` if `node_modules` is missing, then `npm run build`.
 5. When the systemd user service is active, restart it after the update finishes. Set `TRCC_UPDATE_NO_RESTART=1` to turn this off. Without an active service the UI asks you to restart the app.
 
-The `auto_update_from_git` setting (0 = off, default; 1 = on) turns on a background check every 6 hours. When on, a new remote commit is applied automatically if the checkout is clean. Configure the interval with `TRCC_UPDATE_CHECK_INTERVAL_SECONDS` (minimum 30, default 21600). Set `TRCC_UPDATE_APP_DIR` to point the updater at another checkout directory.
+The `auto_update_from_git` setting (0 = off; 1 = on, default) turns on a background check every 6 hours. When on, a new remote commit is applied automatically if the checkout is clean. Configure the interval with `TRCC_UPDATE_CHECK_INTERVAL_SECONDS` (minimum 30, default 21600). Set `TRCC_UPDATE_APP_DIR` to point the updater at another checkout directory.
 
 Release zip and AppImage installs do not include `.git`, so this card reports that the install is not a git checkout. A source install copied by `install.sh` keeps `.git` when the source directory had it.
 

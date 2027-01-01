@@ -14,10 +14,10 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-white/[0.09] bg-[#070c16]/80 px-3 py-2 text-sm text-foreground shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)] transition-all duration-200",
+      "flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-white/[0.09] bg-[#0e1017]/80 px-3 py-2 text-sm text-foreground shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)] transition-all duration-200",
       "data-[placeholder]:text-muted-foreground/60",
       "hover:border-white/[0.16]",
-      "focus:border-cyan-400/60 focus:outline-none focus:ring-2 focus:ring-cyan-400/20",
+      "focus:border-pink-400/60 focus:outline-none focus:ring-2 focus:ring-pink-400/20",
       "disabled:cursor-not-allowed disabled:opacity-50",
       "aria-[invalid=true]:border-rose-500/60",
       "[&>span]:line-clamp-1 [&>span]:text-left",
@@ -117,14 +117,14 @@ const SelectItem = React.forwardRef<
     className={cn(
       "relative flex w-full cursor-pointer select-none items-center rounded-lg py-1.5 pl-2.5 pr-8 text-sm outline-none transition-colors",
       "focus:bg-white/[0.06] focus:text-foreground",
-      "data-[state=checked]:bg-cyan-400/[0.08] data-[state=checked]:text-cyan-100",
+      "data-[state=checked]:bg-pink-400/[0.08] data-[state=checked]:text-pink-100",
       "data-[disabled]:pointer-events-none data-[disabled]:opacity-45",
       className,
     )}
     {...props}
   >
     <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-    <span className="absolute right-2.5 flex h-4 w-4 items-center justify-center text-cyan-300">
+    <span className="absolute right-2.5 flex h-4 w-4 items-center justify-center text-pink-300">
       <SelectPrimitive.ItemIndicator>
         <Check className="h-3.5 w-3.5" />
       </SelectPrimitive.ItemIndicator>

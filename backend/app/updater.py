@@ -9,9 +9,8 @@ restarts the systemd user service when that service is active.
 """
 from __future__ import annotations
 
-# Live update check marker.
-
 import asyncio
+import json
 import logging
 import os
 import shutil
@@ -25,7 +24,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from .config import SERVICE_NAME
+from .config import APP_VERSION, SERVICE_NAME
 from .deps import AuthContext, get_state, require_api_auth, require_mutation_auth
 from .security import redact_text
 
@@ -38,6 +37,7 @@ DEFAULT_CHECK_INTERVAL_SECONDS = 6 * 60 * 60
 GIT_TIMEOUT_SECONDS = 45.0
 INSTALL_TIMEOUT_SECONDS = 900.0
 _MAX_COMMITS = 10
+_PENDING_CHANGELOG_FILE = "pending_changelog.json"
 _JOB_LOCK = threading.Lock()
 
 
@@ -116,9 +116,11 @@ def _commit_subject(repo: Path, ref: str) -> str | None:
     return out if rc == 0 and out else None
 
 
-def _list_commits(repo: Path, old_ref: str, new_ref: str) -> list[dict[str, str]]:
+def _list_commits(
+    repo: Path, old_ref: str, new_ref: str, *, limit: int = _MAX_COMMITS
+) -> list[dict[str, str]]:
     rc, out, _ = _git(
-        ["log", f"--max-count={_MAX_COMMITS}", "--format=%h%x1f%s", f"{old_ref}..{new_ref}"],
+        ["log", f"--max-count={limit}", "--format=%h%x1f%s", f"{old_ref}..{new_ref}"],
         repo,
         timeout=10.0,
     )
@@ -130,6 +132,94 @@ def _list_commits(repo: Path, old_ref: str, new_ref: str) -> list[dict[str, str]
         if commit and subject:
             commits.append({"commit": commit, "subject": subject})
     return commits
+
+
+def _repo_version(repo: Path) -> str | None:
+    try:
+        for line in (repo / "VERSION").read_text(encoding="utf-8").splitlines():
+            value = line.strip()
+            if value:
+                return value
+    except OSError:
+        pass
+    return None
+
+
+def _changelog_changes(repo: Path, version: str) -> list[str]:
+    """Return the bullet list for one version from CHANGELOG.md."""
+    try:
+        lines = (repo / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    changes: list[str] = []
+    in_section = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("## "):
+            if in_section:
+                break
+            title = stripped[3:].strip()
+            if title.startswith(f"[{version}]"):
+                in_section = True
+            continue
+        if in_section and stripped and stripped[0] in "-*" and len(stripped) > 2:
+            changes.append(stripped[1:].strip())
+    return changes
+
+
+def _pending_changelog_path(state: Any) -> Path:
+    return state.paths.home / _PENDING_CHANGELOG_FILE
+
+
+def _write_pending_changelog(
+    state: Any, repo: Path, old_commit: str, new_commit: str
+) -> None:
+    version = _repo_version(repo) or APP_VERSION
+    changes = _changelog_changes(repo, version)
+    commits = _list_commits(repo, old_commit, new_commit, limit=25)
+    if not changes:
+        changes = [item["subject"] for item in commits]
+    if not changes:
+        return
+    payload = {
+        "version": version,
+        "changes": changes,
+        "commits": commits,
+        "from_commit": old_commit[:7] or None,
+        "to_commit": new_commit[:7] or None,
+        "updated_at": time.time(),
+    }
+    path = _pending_changelog_path(state)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def _read_pending_changelog(state: Any) -> dict[str, Any] | None:
+    path = _pending_changelog_path(state)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    changes = payload.get("changes")
+    commits = payload.get("commits")
+    if not isinstance(changes, list) or not isinstance(commits, list):
+        return None
+    return {
+        "version": str(payload.get("version") or APP_VERSION),
+        "changes": [str(item) for item in changes if str(item).strip()],
+        "commits": [
+            item
+            for item in commits
+            if isinstance(item, dict) and item.get("commit") and item.get("subject")
+        ],
+        "from_commit": payload.get("from_commit"),
+        "to_commit": payload.get("to_commit"),
+        "updated_at": float(payload.get("updated_at") or 0.0),
+    }
 
 
 def repo_status(fetch: bool = False) -> dict[str, Any]:
@@ -399,6 +489,11 @@ def _update_worker(state: Any, repo: Path, old_commit: str, target_commit: str) 
             if rc != 0:
                 raise RuntimeError(f"Frontend build failed: {err}")
 
+        try:
+            _write_pending_changelog(state, repo, old_commit, new_commit)
+        except Exception as exc:  # noqa: BLE001 - never fail an update for the changelog
+            logger.warning("Could not save pending changelog: %s", type(exc).__name__)
+
         restarting = _schedule_restart()
         _set_job(
             state,
@@ -483,6 +578,27 @@ def update_check(
     state: Any = Depends(get_state),
 ) -> dict[str, Any]:
     return full_status(state, fetch=True)
+
+
+@router.get("/changelog")
+def update_changelog(
+    _: AuthContext = Depends(require_api_auth),
+    state: Any = Depends(get_state),
+) -> dict[str, Any]:
+    return {"changelog": _read_pending_changelog(state)}
+
+
+@router.post("/changelog/ack")
+def update_changelog_ack(
+    _: AuthContext = Depends(require_mutation_auth),
+    state: Any = Depends(get_state),
+) -> dict[str, Any]:
+    path = _pending_changelog_path(state)
+    try:
+        path.unlink()
+        return {"ok": True, "cleared": True}
+    except FileNotFoundError:
+        return {"ok": True, "cleared": False}
 
 
 @router.post("/apply")

@@ -12,8 +12,23 @@ from urllib.parse import urlsplit
 
 APP_NAME = "TokenRouter Command Center"
 APP_ID = "io.github.sherlock00717.tokenroutercommandcenter"
-APP_VERSION = "1.0.0"
 SERVICE_NAME = "tokenrouter-command-center.service"
+
+
+def _read_version() -> str:
+    """Read the single version source at the repository root."""
+    version_file = Path(__file__).resolve().parents[2] / "VERSION"
+    try:
+        for line in version_file.read_text(encoding="utf-8").splitlines():
+            value = line.strip()
+            if value:
+                return value
+    except OSError:
+        pass
+    return "0.0.0"
+
+
+APP_VERSION = _read_version()
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 4000

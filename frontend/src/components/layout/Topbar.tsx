@@ -13,8 +13,8 @@ export interface TopbarProps {
 }
 
 /**
- * Sticky console topbar: mobile nav button, current page title, loopback-only
- * status pill and the lock/logout control.
+ * Minimal console topbar: mobile nav button, breadcrumb, loopback-only status
+ * and the lock/logout control.
  */
 export function Topbar({ onOpenMobileNav }: TopbarProps) {
   const location = useLocation();
@@ -36,9 +36,9 @@ export function Topbar({ onOpenMobileNav }: TopbarProps) {
   };
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center border-b border-white/[0.06] bg-[#05080f]/75 backdrop-blur-xl">
-      <div className="mx-auto flex h-full w-full max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-        {/* Left: mobile menu + page title */}
+    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center bg-[#0a0c12]/75 backdrop-blur-xl">
+      <div className="mx-auto flex h-full w-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        {/* Left: mobile menu + breadcrumb */}
         <div className="flex min-w-0 items-center gap-2.5">
           <Button
             type="button"
@@ -50,33 +50,33 @@ export function Topbar({ onOpenMobileNav }: TopbarProps) {
           >
             <Menu className="h-5 w-5" />
           </Button>
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="hidden text-[10.5px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/60 sm:inline">
-              Console
-            </span>
+          <div className="flex min-w-0 items-center gap-1.5 text-[12px]">
+            <span className="hidden text-muted-foreground/70 sm:inline">Console</span>
             <ChevronRight className="hidden h-3.5 w-3.5 text-slate-600 sm:block" aria-hidden="true" />
-            <span className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-slate-100" aria-current="page">
+            <span
+              className="truncate text-[13px] font-medium text-slate-200"
+              aria-current="page"
+            >
               {title}
             </span>
           </div>
         </div>
 
         {/* Right: loopback pill + lock */}
-        <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+        <div className="flex shrink-0 items-center gap-2">
           <Tooltip>
             <TooltipTrigger asChild>
               <div
                 role="status"
                 aria-label="Gateway is bound to loopback only"
-                className="inline-flex h-8 cursor-default items-center gap-2 rounded-full border border-emerald-400/20 bg-emerald-400/[0.07] px-2.5 text-[11.5px] font-medium text-emerald-300 shadow-[inset_0_1px_0_0_rgba(52,211,153,0.08)]"
+                className="inline-flex h-8 cursor-default items-center gap-2 rounded-full px-2.5 text-[11.5px] font-medium text-emerald-300/90"
               >
                 <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
                   <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 </span>
                 <ShieldCheck className="hidden h-3.5 w-3.5 sm:block" aria-hidden="true" />
                 <span>Loopback only</span>
-                <span className="hidden font-mono text-[10.5px] font-normal text-emerald-200/70 md:inline">
+                <span className="hidden font-mono text-[10.5px] font-normal text-muted-foreground/70 md:inline">
                   {GATEWAY_BASE_URL.replace("http://", "")}
                 </span>
               </div>
@@ -88,20 +88,19 @@ export function Topbar({ onOpenMobileNav }: TopbarProps) {
 
           <Button
             type="button"
-            variant="outline"
-            size="sm"
+            variant="ghost"
+            size="icon-sm"
             onClick={handleLock}
             disabled={locking}
             aria-label="Lock console and sign out"
             title="Lock console"
-            className="h-8 gap-1.5 px-2.5 text-xs text-slate-200"
+            className="border border-white/[0.08] bg-white/[0.02] text-slate-300 hover:border-pink-400/30 hover:text-pink-200"
           >
             {locking ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
             ) : (
               <Lock className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            <span className="hidden sm:inline">Lock</span>
           </Button>
         </div>
       </div>

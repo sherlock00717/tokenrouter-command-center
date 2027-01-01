@@ -59,7 +59,7 @@ export function GatewayKeyCard() {
     <Card>
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-[13px]">
-          <KeyRound className="h-4 w-4 text-cyan-300" />
+          <KeyRound className="h-4 w-4 text-pink-300" />
           Login and gateway key
         </CardTitle>
         <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">

@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from backend.app.config import APP_VERSION
 from backend.app.security import create_session, validate_session
 from conftest import (
     MASK,
@@ -29,7 +30,7 @@ def test_healthz_is_public_and_has_expected_shape(env):
     data = resp.json()
     assert data["status"] == "ok"
     assert data["service"] == "tokenrouter-command-center"
-    assert data["version"] == "1.0.0"
+    assert data["version"] == APP_VERSION
     assert isinstance(data["time"], (int, float))
     assert abs(data["time"] - time.time()) < 10
 

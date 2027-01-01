@@ -13,7 +13,7 @@ export TRCC_REBUILD_FRONTEND=0
 
 case "${1:-}" in
   --version)
-    printf 'TokenRouter Command Center 1.0.0\n'
+    printf 'TokenRouter Command Center %s\n' "$(sed -n '1p' "$SRC/VERSION" 2>/dev/null | tr -d '[:space:]' || echo unknown)"
     exit 0
     ;;
   --help|-h)

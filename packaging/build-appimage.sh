@@ -6,8 +6,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="$(sed -n 's/^APP_VERSION = "\([^"]*\)"/\1/p' backend/app/config.py | head -1)"
-VERSION="${VERSION:-1.0.0}"
+VERSION="$(sed -n '1p' VERSION 2>/dev/null | tr -d '[:space:]')"
+VERSION="${VERSION:-0.0.0}"
 OUT_DIR="${1:-$HOME/Documents/TokenRouter-Command-Center}"
 APPIMAGE_NAME="TokenRouter-Command-Center-${VERSION}-x86_64.AppImage"
 SOURCE_NAME="tokenrouter-command-center-${VERSION}-source.tar.gz"

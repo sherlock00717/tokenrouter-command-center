@@ -116,7 +116,7 @@ export function ChartTooltip({
         (typeof item.color === "string" && item.color) ||
         (typeof item.stroke === "string" && item.stroke) ||
         (typeof item.fill === "string" && item.fill) ||
-        "#22d3ee";
+        "#ec4899";
       const text = valueFormatter?.(numeric, name, key) ?? formatNumber(numeric);
       rows.push({ key, name, color, value: numeric, text });
     }
@@ -141,7 +141,7 @@ export function ChartTooltip({
   return (
     <div
       className={cn(
-        "pointer-events-none min-w-[168px] rounded-xl border border-white/[0.1] bg-[#070b14]/95 px-3 py-2.5 text-xs shadow-[0_20px_50px_-12px_rgba(0,0,0,0.95)] backdrop-blur-xl",
+        "pointer-events-none min-w-[168px] rounded-xl border border-white/[0.1] bg-[#0a0c12]/95 px-3 py-2.5 text-xs shadow-[0_20px_50px_-12px_rgba(0,0,0,0.95)] backdrop-blur-xl",
         className,
       )}
     >

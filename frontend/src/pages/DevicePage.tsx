@@ -40,7 +40,7 @@ function usageTone(value: number | null | undefined): string {
   if (value === null || value === undefined) return "bg-slate-500";
   if (value >= 85) return "bg-rose-400";
   if (value >= 60) return "bg-amber-400";
-  return "bg-cyan-400";
+  return "bg-pink-400";
 }
 
 function MetricRow({
@@ -102,7 +102,7 @@ function ResourceCard({
       <CardHeader className="pb-3">
         <div className="min-w-0">
           <CardTitle className="flex items-center gap-2 text-[13px]">
-            <Icon className="h-4 w-4 shrink-0 text-cyan-300" />
+            <Icon className="h-4 w-4 shrink-0 text-pink-300" />
             <span className="truncate">{title}</span>
           </CardTitle>
           {subtitle ? <p className="mt-1 truncate text-[11px] text-muted-foreground">{subtitle}</p> : null}
@@ -232,7 +232,7 @@ function FanCard({
     <Card>
       <CardHeader className="pb-3">
         <CardTitle className="flex flex-wrap items-center gap-2 text-[13px]">
-          <Fan className="h-4 w-4 shrink-0 text-cyan-300" />
+          <Fan className="h-4 w-4 shrink-0 text-pink-300" />
           <span className="truncate">{fan.name}</span>
           <Badge variant="secondary" className="text-[10px]">
             {fanModeLabel(fan.mode)}
@@ -287,7 +287,7 @@ function FanCard({
                   onChange={(event) => setPercent(Number(event.target.value))}
                   disabled={busy !== null}
                   aria-label={`${fan.name} manual speed percent`}
-                  className="w-full accent-cyan-400"
+                  className="w-full accent-pink-400"
                 />
                 <span className="mono-nums w-10 text-right text-[11.5px] text-slate-200">{percent}%</span>
                 <Button
@@ -480,7 +480,7 @@ export function DevicePage() {
         {fans.length === 0 ? (
           <Card>
             <CardContent className="flex items-start gap-2.5 p-4 text-[12px] leading-relaxed text-muted-foreground">
-              <Fan className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300/80" />
+              <Fan className="mt-0.5 h-4 w-4 shrink-0 text-pink-300/80" />
               <p>
                 {fanNotes ||
                   "No fan sensors were found. Fan control uses Linux hwmon sysfs; this device does not expose fan sensors or pwm controls to the operating system."}
@@ -503,7 +503,7 @@ export function DevicePage() {
       </section>
 
       <div className="panel-inset flex items-start gap-2.5 p-3.5 text-[11.5px] leading-relaxed text-muted-foreground">
-        <Thermometer className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300/80" />
+        <Thermometer className="mt-0.5 h-4 w-4 shrink-0 text-pink-300/80" />
         <p>
           CPU and memory come from <code className="font-mono">/proc/stat</code> and{" "}
           <code className="font-mono">/proc/meminfo</code>. GPU usage and temperature come from{" "}

@@ -1,7 +1,7 @@
 # TokenRouter Command Center — Build Contract
 
 This document is the source of truth for parallel workstreams. Read it together with the core files in `backend/app/`.
-Application version: **1.0.0**. Project root: `~/Applications/tokenrouter-command-center/`.
+Application version: **1.1.0** (read from the root `VERSION` file). Project root: `~/Applications/tokenrouter-command-center/`.
 
 ## Product constraints (must hold everywhere)
 

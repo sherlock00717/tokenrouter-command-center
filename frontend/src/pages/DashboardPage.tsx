@@ -206,7 +206,7 @@ interface Tile {
 }
 
 const TONE_TEXT: Record<Tile["tone"], string> = {
-  cyan: "text-cyan-300",
+  cyan: "text-pink-300",
   emerald: "text-emerald-300",
   rose: "text-rose-300",
   amber: "text-amber-300",
@@ -215,7 +215,7 @@ const TONE_TEXT: Record<Tile["tone"], string> = {
 };
 
 const TONE_TILE: Record<Tile["tone"], string> = {
-  cyan: "border-cyan-400/20 bg-cyan-400/[0.08]",
+  cyan: "border-pink-400/20 bg-pink-400/[0.08]",
   emerald: "border-emerald-400/20 bg-emerald-400/[0.08]",
   rose: "border-rose-400/20 bg-rose-400/[0.08]",
   amber: "border-amber-400/20 bg-amber-400/[0.08]",
@@ -406,7 +406,7 @@ function ChartCard({ title, subtitle, total, points, children }: ChartCardProps)
           {children}
           {!hasActivity ? (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <span className="rounded-full border border-white/[0.07] bg-[#070b14]/85 px-3 py-1 text-[11px] text-muted-foreground backdrop-blur">
+              <span className="rounded-full border border-white/[0.07] bg-[#0a0c12]/85 px-3 py-1 text-[11px] text-muted-foreground backdrop-blur">
                 No traffic in this range yet
               </span>
             </div>
@@ -534,7 +534,7 @@ export function DashboardPage() {
             <Card className="relative overflow-hidden">
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-cyan-400/10 blur-3xl"
+                className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-pink-400/10 blur-3xl"
               />
               <CardContent className="relative flex h-full flex-col justify-between gap-4 p-5">
                 <div className="flex items-center justify-between gap-2">
@@ -559,7 +559,7 @@ export function DashboardPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2 text-[11px] text-muted-foreground/80">
-                  <Clock className="h-3.5 w-3.5 text-cyan-300/80" />
+                  <Clock className="h-3.5 w-3.5 text-pink-300/80" />
                   Up {formatUptime(state.stats.uptime_seconds)} · updated {formatRelative(state.generated_at, nowMs)}
                 </div>
               </CardContent>
@@ -580,7 +580,7 @@ export function DashboardPage() {
                 {activeAccount ? (
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-cyan-400/25 bg-cyan-400/10 text-cyan-300">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-pink-400/25 bg-pink-400/10 text-pink-300">
                         <Server className="h-4 w-4" />
                       </span>
                       <div className="min-w-0">
@@ -1097,7 +1097,7 @@ function LimitMeter({
       ? "from-violet-400 to-violet-500"
       : tone === "emerald"
         ? "from-emerald-400 to-emerald-500"
-        : "from-cyan-400 to-cyan-500";
+        : "from-pink-400 to-pink-500";
   return (
     <div>
       <div className="flex items-center justify-between gap-2">

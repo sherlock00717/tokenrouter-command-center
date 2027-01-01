@@ -83,12 +83,12 @@ export default function App() {
             toastOptions={{
               classNames: {
                 toast:
-                  "!rounded-xl !border !border-white/[0.1] !bg-[#0a111e]/95 !font-sans !text-slate-100 !shadow-[0_24px_60px_-16px_rgba(0,0,0,0.9)] !backdrop-blur-xl",
+                  "!rounded-xl !border !border-white/[0.1] !bg-[#12151d]/95 !font-sans !text-slate-100 !shadow-[0_24px_60px_-16px_rgba(0,0,0,0.9)] !backdrop-blur-xl",
                 title: "!text-[13px] !font-medium",
                 description: "!text-[12px] !text-slate-400",
-                actionButton: "!rounded-md !bg-cyan-400 !font-medium !text-slate-950",
+                actionButton: "!rounded-md !bg-pink-400 !font-medium !text-slate-950",
                 cancelButton: "!rounded-md !bg-white/[0.06] !text-slate-200",
-                closeButton: "!border-white/[0.08] !bg-[#0a111e] !text-slate-400 hover:!text-slate-100",
+                closeButton: "!border-white/[0.08] !bg-[#12151d] !text-slate-400 hover:!text-slate-100",
               },
             }}
           />

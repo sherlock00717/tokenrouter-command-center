@@ -57,7 +57,7 @@ export function TimeRangeSelect({
       aria-label={ariaLabel}
       aria-disabled={disabled || undefined}
       className={cn(
-        "inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#070c16]/70 p-0.5 shadow-inner-line",
+        "inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0e1017]/70 p-0.5 shadow-inner-line",
         disabled && "pointer-events-none opacity-50",
         className,
       )}
@@ -82,9 +82,9 @@ export function TimeRangeSelect({
             }}
             onKeyDown={(event) => handleKeyDown(event, index)}
             className={cn(
-              "relative inline-flex h-[30px] min-w-[38px] items-center justify-center rounded-md border px-2.5 text-[11.5px] font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/40",
+              "relative inline-flex h-[30px] min-w-[38px] items-center justify-center rounded-md border px-2.5 text-[11.5px] font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/40",
               active
-                ? "border-cyan-400/30 bg-cyan-400/[0.13] text-cyan-100 shadow-[inset_0_1px_0_0_rgba(103,232,249,0.16),0_0_18px_-8px_rgba(34,211,238,0.7)]"
+                ? "border-pink-400/30 bg-pink-400/[0.13] text-pink-100 shadow-[inset_0_1px_0_0_rgba(103,232,249,0.16),0_0_18px_-8px_rgba(236,72,153,0.7)]"
                 : "border-transparent text-muted-foreground hover:bg-white/[0.045] hover:text-foreground",
             )}
           >

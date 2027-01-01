@@ -74,10 +74,10 @@ export default {
         "2xl": "calc(var(--radius) + 10px)",
       },
       boxShadow: {
-        panel: "0 1px 0 0 hsl(210 40% 96% / 0.04) inset, 0 12px 40px -12px rgb(0 0 0 / 0.65)",
-        "panel-hover": "0 1px 0 0 hsl(210 40% 96% / 0.06) inset, 0 16px 48px -12px rgb(0 0 0 / 0.75), 0 0 0 1px hsl(188 86% 53% / 0.12)",
-        glow: "0 0 0 1px hsl(188 86% 53% / 0.25), 0 0 32px -6px hsl(188 86% 53% / 0.45)",
-        "glow-sm": "0 0 20px -4px hsl(188 86% 53% / 0.45)",
+        panel: "0 1px 2px rgb(0 0 0 / 0.35)",
+        "panel-hover": "0 4px 18px -8px rgb(0 0 0 / 0.55), 0 0 0 1px hsl(330 81% 60% / 0.2)",
+        glow: "0 0 0 1px hsl(330 81% 60% / 0.25), 0 0 32px -6px hsl(330 81% 60% / 0.45)",
+        "glow-sm": "0 0 20px -4px hsl(330 81% 60% / 0.45)",
         "glow-success": "0 0 20px -4px hsl(160 84% 39% / 0.5)",
         "glow-rose": "0 0 20px -4px hsl(350 89% 60% / 0.45)",
         "glow-violet": "0 0 24px -6px hsl(258 90% 66% / 0.5)",
@@ -86,9 +86,9 @@ export default {
       backgroundImage: {
         "grid-faint":
           "linear-gradient(to right, hsl(215 30% 60% / 0.055) 1px, transparent 1px), linear-gradient(to bottom, hsl(215 30% 60% / 0.055) 1px, transparent 1px)",
-        "gradient-primary": "linear-gradient(135deg, hsl(188 86% 53%) 0%, hsl(199 89% 48%) 50%, hsl(258 90% 66%) 100%)",
-        "gradient-panel": "linear-gradient(180deg, hsl(220 40% 9% / 0.9) 0%, hsl(222 44% 6% / 0.92) 100%)",
-        "gradient-text": "linear-gradient(120deg, hsl(213 31% 95%) 10%, hsl(188 86% 70%) 55%, hsl(258 90% 78%) 100%)",
+        "gradient-primary": "linear-gradient(135deg, hsl(330 81% 60%) 0%, hsl(300 80% 60%) 50%, hsl(258 90% 66%) 100%)",
+        "gradient-panel": "linear-gradient(180deg, #13161e 0%, #10131a 100%)",
+        "gradient-text": "linear-gradient(120deg, hsl(220 20% 96%) 10%, hsl(330 90% 72%) 55%, hsl(270 90% 78%) 100%)",
       },
       backgroundSize: {
         grid: "44px 44px",

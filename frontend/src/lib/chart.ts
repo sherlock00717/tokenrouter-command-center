@@ -4,8 +4,8 @@ import { compactNumber, formatMs } from "./utils";
 
 /** Shared chart palette — mirrors the CSS variables in src/index.css. */
 export const CHART_COLORS = {
-  cyan: "#22d3ee",
-  cyanSoft: "#67e8f9",
+  cyan: "#ec4899",
+  cyanSoft: "#FDA4AF",
   emerald: "#34d399",
   emeraldDeep: "#10b981",
   amber: "#fbbf24",
@@ -17,7 +17,7 @@ export const CHART_COLORS = {
   slate: "#64748b",
   axis: "#7f8ea6",
   grid: "rgba(148, 163, 184, 0.09)",
-  cursor: "rgba(34, 211, 238, 0.35)",
+  cursor: "rgba(236, 72, 153, 0.35)",
   tooltipBg: "rgba(7, 11, 20, 0.96)",
   tooltipBorder: "rgba(148, 163, 184, 0.2)",
 } as const;

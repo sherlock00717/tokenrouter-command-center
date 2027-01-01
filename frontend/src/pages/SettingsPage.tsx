@@ -180,7 +180,7 @@ function SettingGroup({
     <Card>
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-[13px]">
-          <Icon className="h-4 w-4 text-cyan-300" />
+          <Icon className="h-4 w-4 text-pink-300" />
           {title}
         </CardTitle>
         <p className="text-[11.5px] leading-relaxed text-muted-foreground">{description}</p>
@@ -676,7 +676,7 @@ export function SettingsPage() {
               </div>
             ) : null}
 
-            <div className="sticky bottom-4 z-20 flex flex-col items-stretch gap-3 rounded-xl border border-white/[0.09] bg-[#080d18]/90 px-4 py-3 shadow-[0_20px_50px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between">
+            <div className="sticky bottom-4 z-20 flex flex-col items-stretch gap-3 rounded-xl border border-white/[0.08] bg-[#11141c]/95 px-4 py-3 shadow-panel sm:flex-row sm:items-center sm:justify-between">
               <p className="text-[11.5px] text-muted-foreground">
                 {dirty ? (
                   <span className="inline-flex items-center gap-1.5 text-amber-200">
@@ -816,7 +816,7 @@ export function SettingsPage() {
                     <p className="text-[12.5px] font-medium text-slate-200">Auto update from git</p>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
                       {settings?.auto_update_from_git === 1
-                        ? "On. The app checks git every 6 hours and installs a new commit when the checkout is clean."
+                        ? "On (default). The app checks git every 6 hours and installs a new commit when the checkout is clean."
                         : "Off. Use Check for updates and Update now to update by hand."}
                     </p>
                   </div>
@@ -858,7 +858,7 @@ export function SettingsPage() {
         <CardHeader className="flex-row items-start justify-between gap-3 pb-3">
           <div>
             <CardTitle className="flex items-center gap-2 text-[13px]">
-              <Server className="h-4 w-4 text-cyan-300" />
+              <Server className="h-4 w-4 text-pink-300" />
               Background service
             </CardTitle>
             <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
@@ -921,7 +921,7 @@ export function SettingsPage() {
               </div>
               <div className="flex flex-col gap-3 rounded-xl border border-white/[0.07] bg-white/[0.02] px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-start gap-2.5">
-                  <Power className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
+                  <Power className="mt-0.5 h-4 w-4 shrink-0 text-pink-300" />
                   <div>
                     <p className="text-[12.5px] font-medium text-slate-200">Start at login (autostart)</p>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
@@ -960,7 +960,7 @@ export function SettingsPage() {
       <LanAccessCard />
 
       <div className="panel-inset flex items-start gap-2.5 p-3.5 text-[11.5px] leading-relaxed text-muted-foreground">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300/80" />
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-pink-300/80" />
         <p>
           Settings are stored in the local SQLite database and validated on the server. Unknown keys, out-of-range
           values and unsafe combinations are rejected with a clear message. Provider API keys are never part of

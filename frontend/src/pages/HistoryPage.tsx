@@ -675,7 +675,7 @@ export function HistoryPage() {
             {total === 0
               ? "No completed requests"
               : `Showing ${rangeStart}–${rangeEnd} of ${total.toLocaleString("en-US")} completed request${total === 1 ? "" : "s"}`}
-            {loading && items.length > 0 ? <span className="ml-2 text-cyan-300/80">Updating…</span> : null}
+            {loading && items.length > 0 ? <span className="ml-2 text-pink-300/80">Updating…</span> : null}
           </span>
           <div className="flex items-center gap-2">
             <Button

@@ -40,7 +40,7 @@ describe("chart range helpers", () => {
 
 describe("chart formatting", () => {
   it("converts hex colors with alpha to rgba", () => {
-    expect(withAlpha("#22d3ee", 0.5)).toBe("rgba(34, 211, 238, 0.5)");
+    expect(withAlpha("#ec4899", 0.5)).toBe("rgba(236, 72, 153, 0.5)");
     expect(withAlpha("#fff", 0.1)).toBe("rgba(255, 255, 255, 0.1)");
     expect(withAlpha("not-a-color", 0.5)).toBe("not-a-color");
   });

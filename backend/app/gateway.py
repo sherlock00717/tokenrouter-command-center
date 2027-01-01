@@ -1996,7 +1996,13 @@ class GatewayEngine:
                     now = time.time()
                     retryable = attempt_num <= max_retries
                     delay: float | None = None
-                    if retryable:
+                    if status == 429:
+                        # A rate-limited request waits for the full provider
+                        # cooldown, then retries inside the same request.
+                        candidate = max(float(retry_after or 0.0), provider_cooldown)
+                        if retryable and now + candidate <= request_deadline:
+                            delay = candidate
+                    elif retryable:
                         if retry_after is not None:
                             if (
                                 retry_after <= retry_after_max_wait

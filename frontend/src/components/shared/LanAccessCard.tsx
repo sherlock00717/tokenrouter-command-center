@@ -73,7 +73,7 @@ export function LanAccessCard() {
       <CardHeader className="flex flex-col gap-3 pb-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <CardTitle className="flex items-center gap-2 text-[13px]">
-            <Wifi className="h-4 w-4 text-cyan-300" />
+            <Wifi className="h-4 w-4 text-pink-300" />
             LAN access
           </CardTitle>
           <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
@@ -143,7 +143,7 @@ export function LanAccessCard() {
                           <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground/70">
                             Dashboard{address?.interface ? ` · ${address.interface}` : ""}
                           </p>
-                          <code className="block truncate font-mono text-[12px] text-cyan-200">{url}</code>
+                          <code className="block truncate font-mono text-[12px] text-pink-200">{url}</code>
                         </div>
                         <CopyButton value={url} size="sm" variant="outline" label="Copy URL" className="shrink-0" />
                       </div>
@@ -167,7 +167,7 @@ export function LanAccessCard() {
             )}
 
             <p className="flex items-start gap-2 text-[11px] leading-relaxed text-muted-foreground">
-              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-300/80" />
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-pink-300/80" />
               <span>
                 {access.auto_disable_note} A firewall must allow TCP port {access.port} for other devices to connect.
               </span>

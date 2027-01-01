@@ -17,14 +17,14 @@ export function SplashScreen({ message = "Establishing secure local session" }: 
       {/* Ambient background */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         <div className="absolute inset-0 bg-grid opacity-60 [mask-image:radial-gradient(ellipse_60%_55%_at_50%_45%,black,transparent)]" />
-        <div className="absolute left-1/2 top-1/2 h-[520px] w-[520px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-cyan-500/[0.09] blur-[110px]" />
+        <div className="absolute left-1/2 top-1/2 h-[520px] w-[520px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-pink-500/[0.09] blur-[110px]" />
         <div className="absolute left-[58%] top-[42%] h-[360px] w-[360px] rounded-full bg-violet-500/[0.09] blur-[100px]" />
       </div>
 
       <div className="relative flex flex-col items-center text-center">
         {/* Animated mark */}
         <div className="relative mb-8 flex h-28 w-28 items-center justify-center">
-          <div className="absolute -inset-5 rounded-full border border-dashed border-cyan-400/15 animate-spin-slow" />
+          <div className="absolute -inset-5 rounded-full border border-dashed border-pink-400/15 animate-spin-slow" />
           <svg
             className="absolute -inset-1 h-[120px] w-[120px] animate-spin"
             viewBox="0 0 120 120"
@@ -33,8 +33,8 @@ export function SplashScreen({ message = "Establishing secure local session" }: 
           >
             <defs>
               <linearGradient id="splash-arc" x1="0" y1="0" x2="120" y2="120" gradientUnits="userSpaceOnUse">
-                <stop offset="0" stopColor="#22d3ee" />
-                <stop offset="0.6" stopColor="#818cf8" stopOpacity="0.6" />
+                <stop offset="0" stopColor="#ec4899" />
+                <stop offset="0.6" stopColor="#C084FC" stopOpacity="0.6" />
                 <stop offset="1" stopColor="#a78bfa" stopOpacity="0" />
               </linearGradient>
             </defs>
@@ -48,24 +48,24 @@ export function SplashScreen({ message = "Establishing secure local session" }: 
               strokeDasharray="88 252"
             />
           </svg>
-          <div className="absolute inset-0 rounded-[30px] bg-cyan-400/[0.12] blur-2xl" />
+          <div className="absolute inset-0 rounded-[30px] bg-pink-400/[0.12] blur-2xl" />
           <LogoMark size={76} className="relative" />
         </div>
 
         <h1 className="text-xl font-semibold tracking-[-0.02em] text-slate-50 sm:text-2xl">
-          Token<span className="text-cyan-300">Router</span> Command Center
+          Token<span className="text-pink-300">Router</span> Command Center
         </h1>
         <p className="mt-2 font-mono text-[10.5px] uppercase tracking-[0.24em] text-slate-500">
           Local AI Routing Gateway
         </p>
 
         <div className="mt-8 h-1 w-56 overflow-hidden rounded-full bg-white/[0.06]">
-          <div className="h-full w-1/2 animate-progress-indeterminate rounded-full bg-gradient-to-r from-cyan-400 via-cyan-300 to-violet-400" />
+          <div className="h-full w-1/2 animate-progress-indeterminate rounded-full bg-gradient-to-r from-pink-400 via-pink-300 to-violet-400" />
         </div>
         <p className="mt-4 flex items-center gap-2 text-xs text-muted-foreground" role="status" aria-live="polite">
           <span className="relative flex h-1.5 w-1.5">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cyan-400 opacity-60" />
-            <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-cyan-400" />
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-pink-400 opacity-60" />
+            <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-pink-400" />
           </span>
           {message}…
         </p>

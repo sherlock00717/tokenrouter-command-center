@@ -134,15 +134,12 @@ function ProviderCard({
   const totalAttempts = provider.status_counts.reduce((sum, item) => sum + item.count, 0);
 
   return (
-    <Card className={cn("overflow-hidden", cooling && "border-amber-400/30")}>
-      {cooling ? (
-        <div aria-hidden="true" className="h-px w-full bg-gradient-to-r from-transparent via-amber-400/80 to-transparent" />
-      ) : null}
+    <Card className={cn("overflow-hidden", cooling && "border-amber-400/25")}>
       <CardHeader className="flex-row items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <div
             className={cn(
-              "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border",
+              "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
               provider.status === "available"
                 ? "border-emerald-400/25 bg-emerald-400/10 text-emerald-300"
                 : provider.status === "error"
@@ -398,7 +395,7 @@ function AccountMonitorCard({ account, nowMs }: { account: AccountMonitoring; no
   const monthly = quota(account.observed.monthly_tokens, account.configured.monthly_tokens);
 
   return (
-    <Card className={cn("overflow-hidden", account.is_active && "border-cyan-400/25", hardStop.active && "border-rose-400/35")}>
+    <Card className={cn("overflow-hidden", account.is_active && "border-pink-400/25", hardStop.active && "border-rose-400/35")}>
       <CardContent className="space-y-3.5 p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
@@ -499,7 +496,7 @@ function AccountMonitorCard({ account, nowMs }: { account: AccountMonitoring; no
             <Progress
               value={daily.pct ?? 0}
               className="mt-1.5"
-              indicatorClassName={cn(daily.over ? "from-rose-400 to-rose-500" : "from-cyan-400 to-cyan-500")}
+              indicatorClassName={cn(daily.over ? "from-rose-400 to-rose-500" : "from-pink-400 to-pink-500")}
             />
           </div>
           <div>
@@ -670,7 +667,7 @@ export function MonitoringPage() {
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="flex items-center gap-2 text-[13px]">
-                  <Gauge className="h-4 w-4 text-cyan-300" />
+                  <Gauge className="h-4 w-4 text-pink-300" />
                   Gateway admission limits
                 </CardTitle>
               </CardHeader>
@@ -698,7 +695,7 @@ export function MonitoringPage() {
                   />
                 </div>
                 <p className="flex items-start gap-2 rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-[11.5px] leading-relaxed text-muted-foreground">
-                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-300/80" />
+                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-pink-300/80" />
                   <span>
                     <span className="font-medium text-slate-300">Estimated limits: none.</span> The gateway enforces
                     only the limits you configure here and in Accounts. Provider limits are shown only when you enter
@@ -793,10 +790,10 @@ export function MonitoringPage() {
 
           {/* Limits policy notes */}
           {policy.length > 0 ? (
-            <div className="panel-inset grid gap-3 p-3.5 text-[11.5px] leading-relaxed text-muted-foreground sm:grid-cols-2 xl:grid-cols-4">
+            <div className="panel-inset grid gap-4 p-4 text-[11.5px] leading-relaxed text-muted-foreground sm:grid-cols-2 xl:grid-cols-4">
               {policy.map((entry) => (
                 <div key={entry.title}>
-                  <p className="section-label mb-1">{entry.title}</p>
+                  <p className="mb-1 text-[12px] font-medium text-slate-200">{entry.title}</p>
                   <p>{entry.body}</p>
                 </div>
               ))}
@@ -806,7 +803,8 @@ export function MonitoringPage() {
           {/* Providers */}
           <section aria-label="Providers" className="space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[13px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/80">
+              <h2 className="flex items-center gap-2 text-[14px] font-semibold text-slate-100">
+                <Server className="h-4 w-4 text-pink-300" aria-hidden="true" />
                 Providers
               </h2>
               <span className="text-[11px] text-muted-foreground/70">
@@ -837,7 +835,8 @@ export function MonitoringPage() {
 
           {/* Accounts */}
           <section aria-label="Account limits and usage" className="space-y-4">
-            <h2 className="text-[13px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/80">
+            <h2 className="flex items-center gap-2 text-[14px] font-semibold text-slate-100">
+              <Gauge className="h-4 w-4 text-pink-300" aria-hidden="true" />
               Accounts — hard stops and observed usage
             </h2>
             {accounts.length === 0 ? (

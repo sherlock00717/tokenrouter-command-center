@@ -9,18 +9,18 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-gradient-to-b from-cyan-300 to-cyan-500 text-slate-950 shadow-[0_1px_0_0_rgba(255,255,255,0.35)_inset,0_8px_24px_-8px_rgba(34,211,238,0.65)] hover:from-cyan-200 hover:to-cyan-400 hover:shadow-[0_1px_0_0_rgba(255,255,255,0.4)_inset,0_10px_30px_-8px_rgba(34,211,238,0.8)]",
+          "bg-gradient-to-r from-rose-500 via-pink-500 to-violet-500 text-white shadow-[0_1px_0_0_rgba(255,255,255,0.22)_inset,0_8px_24px_-8px_rgba(236,72,153,0.65)] hover:from-rose-400 hover:via-pink-400 hover:to-violet-400 hover:shadow-[0_1px_0_0_rgba(255,255,255,0.3)_inset,0_10px_30px_-8px_rgba(236,72,153,0.8)]",
         destructive:
           "bg-gradient-to-b from-rose-400 to-rose-500 text-white shadow-[0_1px_0_0_rgba(255,255,255,0.25)_inset,0_8px_24px_-8px_rgba(244,63,94,0.65)] hover:from-rose-300 hover:to-rose-500",
         success:
           "bg-gradient-to-b from-emerald-400 to-emerald-500 text-emerald-950 shadow-[0_1px_0_0_rgba(255,255,255,0.3)_inset,0_8px_24px_-8px_rgba(16,185,129,0.6)] hover:from-emerald-300 hover:to-emerald-400",
         outline:
-          "border border-white/[0.1] bg-white/[0.025] text-foreground shadow-inner-line hover:border-cyan-400/30 hover:bg-white/[0.055] hover:text-white",
+          "border border-white/[0.1] bg-white/[0.025] text-foreground shadow-inner-line hover:border-pink-400/40 hover:bg-white/[0.055] hover:text-white",
         secondary:
           "border border-white/[0.07] bg-secondary/70 text-secondary-foreground shadow-inner-line hover:border-white/[0.12] hover:bg-secondary",
         ghost:
           "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground",
-        link: "h-auto rounded-sm px-0 text-cyan-300 underline-offset-4 hover:text-cyan-200 hover:underline active:scale-100",
+        link: "h-auto rounded-sm px-0 text-pink-300 underline-offset-4 hover:text-pink-200 hover:underline active:scale-100",
       },
       size: {
         default: "h-9 px-4 py-2",

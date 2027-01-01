@@ -55,6 +55,47 @@ def _assert_cooldown_cleared(env, provider: str = "TokenRouter"):
 # ---------------------------------------------------------------------------
 
 
+def test_429_waits_cooldown_and_retries_same_request(env):
+    env.add_active_account("Cooldown Retry")
+    env.transport.handler = SequenceHandler(
+        [
+            error_response(429, "rate limited"),
+            ok_chat_response(content="after cooldown", prompt_tokens=2, completion_tokens=1),
+        ]
+    )
+
+    started = time.monotonic()
+    resp = env.chat()
+    elapsed = time.monotonic() - started
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["choices"][0]["message"]["content"] == "after cooldown"
+    assert env.transport.call_count == 2
+    assert elapsed >= 0.9, f"expected cooldown wait (1s), got {elapsed:.3f}s"
+    row = _completed_rows(env)[0]
+    assert row["status"] == 200 and row["ok"] == 1 and row["attempts"] == 2
+    assert [a["status"] for a in env.attempt_rows()] == [429, 200]
+    _assert_cooldown_cleared(env)
+
+
+def test_429_retry_after_longer_than_cooldown_waits_and_retries(env):
+    env.set_settings({"request_timeout_seconds": 8.0})
+    env.add_active_account("Long Retry-After Retry")
+    env.transport.handler = SequenceHandler(
+        [
+            error_response(429, "rate limited", headers={"Retry-After": "2"}),
+            ok_chat_response(content="after header wait"),
+        ]
+    )
+
+    started = time.monotonic()
+    resp = env.chat()
+    elapsed = time.monotonic() - started
+    assert resp.status_code == 200, resp.text
+    assert env.transport.call_count == 2
+    assert elapsed >= 1.9, f"expected Retry-After wait (2s), got {elapsed:.3f}s"
+    _assert_cooldown_cleared(env)
+
+
 def test_429_sequence_retries_then_succeeds_and_clears_cooldown(env):
     acct = env.add_active_account("Retry 429")
     env.transport.handler = SequenceHandler(

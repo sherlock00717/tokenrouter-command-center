@@ -18,7 +18,7 @@ const STATUS_TONE_DOT: Record<StatusTone, string> = {
   success: "text-emerald-400",
   warning: "text-amber-400",
   danger: "text-rose-400",
-  info: "text-cyan-300",
+  info: "text-pink-300",
   violet: "text-violet-400",
   muted: "text-slate-500",
 };

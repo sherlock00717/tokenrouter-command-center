@@ -24,7 +24,7 @@ import { getErrorMessage, truncate } from "@/lib/utils";
 
 const STATUS_STYLES: Record<PoolProxy["status"], { label: string; className: string }> = {
   healthy: { label: "Working", className: "border-emerald-400/25 bg-emerald-400/10 text-emerald-300" },
-  untried: { label: "Not tried", className: "border-cyan-400/20 bg-cyan-400/[0.08] text-cyan-200" },
+  untried: { label: "Not tried", className: "border-pink-400/20 bg-pink-400/[0.08] text-pink-200" },
   failing: { label: "Failing", className: "border-amber-400/25 bg-amber-400/10 text-amber-200" },
   cooldown: { label: "Cooling down", className: "border-orange-400/25 bg-orange-400/10 text-orange-200" },
   disabled: { label: "Disabled", className: "border-white/[0.1] bg-white/[0.04] text-slate-400" },
@@ -231,7 +231,7 @@ export function ProxiesPage() {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <StatCard label="Total proxies" value={data?.total ?? 0} />
             <StatCard label="Working" value={data?.healthy ?? 0} tone="text-emerald-300" />
-            <StatCard label="Not tried" value={data?.untried ?? 0} tone="text-cyan-200" />
+            <StatCard label="Not tried" value={data?.untried ?? 0} tone="text-pink-200" />
             <StatCard label="Failing" value={data?.failing ?? 0} tone="text-amber-200" />
             <StatCard label="Cooling down" value={data?.cooling_down ?? 0} tone="text-orange-200" />
           </div>
@@ -239,11 +239,11 @@ export function ProxiesPage() {
           {testJob?.running ? (
             <div
               role="status"
-              className="flex items-start gap-2.5 rounded-xl border border-cyan-400/20 bg-cyan-400/[0.05] px-3.5 py-3 text-[11.5px] leading-relaxed text-cyan-100/90"
+              className="flex items-start gap-2.5 rounded-xl border border-pink-400/20 bg-pink-400/[0.05] px-3.5 py-3 text-[11.5px] leading-relaxed text-pink-100/90"
             >
-              <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-cyan-300" />
+              <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-pink-300" />
               <div>
-                <p className="font-medium text-cyan-100">
+                <p className="font-medium text-pink-100">
                   Testing proxies in isolation: {testJob.done} of {testJob.total} done.
                 </p>
                 <p className="mt-0.5 text-muted-foreground">
@@ -268,11 +268,11 @@ export function ProxiesPage() {
             ) : (
               <div
                 role="status"
-                className="flex items-start gap-2.5 rounded-xl border border-cyan-400/20 bg-cyan-400/[0.05] px-3.5 py-3 text-[11.5px] leading-relaxed text-cyan-100/90"
+                className="flex items-start gap-2.5 rounded-xl border border-pink-400/20 bg-pink-400/[0.05] px-3.5 py-3 text-[11.5px] leading-relaxed text-pink-100/90"
               >
-                <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
+                <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-pink-300" />
                 <div className="min-w-0">
-                  <p className="font-medium text-cyan-100">
+                  <p className="font-medium text-pink-100">
                     Isolated test finished: {testJob.tested} tested, {testJob.working} working kept,{" "}
                     {testJob.removed} removed.
                   </p>
@@ -283,7 +283,7 @@ export function ProxiesPage() {
                   </p>
                   {testJob.results.some((item) => !item.ok) ? (
                     <details className="mt-1.5 text-muted-foreground">
-                      <summary className="cursor-pointer text-cyan-200/90">
+                      <summary className="cursor-pointer text-pink-200/90">
                         Show removed proxies ({testJob.removed})
                       </summary>
                       <ul className="mt-1.5 space-y-0.5 font-mono text-[10.5px]">
@@ -310,7 +310,7 @@ export function ProxiesPage() {
             <Card className="lg:col-span-2">
               <CardHeader className="flex-row items-center justify-between space-y-0">
                 <CardTitle className="flex items-center gap-2 text-[14px]">
-                  <Upload className="h-4 w-4 text-cyan-300" />
+                  <Upload className="h-4 w-4 text-pink-300" />
                   Import proxy list
                 </CardTitle>
               </CardHeader>
@@ -354,7 +354,7 @@ export function ProxiesPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-[14px]">
-                  <ShieldCheck className="h-4 w-4 text-cyan-300" />
+                  <ShieldCheck className="h-4 w-4 text-pink-300" />
                   Tor routing
                 </CardTitle>
               </CardHeader>
@@ -394,7 +394,7 @@ export function ProxiesPage() {
           <Card>
             <CardHeader className="flex flex-col gap-2 space-y-0 sm:flex-row sm:items-center sm:justify-between">
               <CardTitle className="flex items-center gap-2 text-[14px]">
-                <Globe className="h-4 w-4 text-cyan-300" />
+                <Globe className="h-4 w-4 text-pink-300" />
                 Pool proxies
               </CardTitle>
               <div className="flex flex-wrap items-center gap-2">
@@ -434,7 +434,7 @@ export function ProxiesPage() {
               ) : (
                 <div className="max-h-[560px] overflow-auto">
                   <table className="w-full border-collapse text-left text-[12px]">
-                    <thead className="sticky top-0 z-10 bg-[#0a111e]/95 text-[10.5px] uppercase tracking-[0.1em] text-muted-foreground/70 backdrop-blur">
+                    <thead className="sticky top-0 z-10 bg-[#12151d]/95 text-[10.5px] uppercase tracking-[0.1em] text-muted-foreground/70 backdrop-blur">
                       <tr className="border-b border-white/[0.06]">
                         <th className="px-4 py-2.5 font-semibold">Proxy</th>
                         <th className="px-3 py-2.5 font-semibold">Status</th>

@@ -35,11 +35,11 @@ export function EmptyState({
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-[radial-gradient(50%_100%_at_50%_0%,rgba(34,211,238,0.08),transparent_75%)]"
+        className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-[radial-gradient(50%_100%_at_50%_0%,rgba(236,72,153,0.08),transparent_75%)]"
       />
       {Icon ? (
-        <div className="relative mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.07] to-white/[0.02] text-cyan-300 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_0_32px_-10px_rgba(34,211,238,0.5)]">
-          <Icon className="h-5 w-5" aria-hidden="true" />
+        <div className="relative mb-4 flex h-10 w-10 items-center justify-center rounded-lg border border-pink-400/20 bg-pink-500/10 text-pink-300">
+          <Icon className="h-4 w-4" aria-hidden="true" />
         </div>
       ) : null}
       <h3 className="relative text-sm font-semibold tracking-tight text-foreground">{title}</h3>

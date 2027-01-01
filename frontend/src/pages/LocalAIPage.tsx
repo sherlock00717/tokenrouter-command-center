@@ -199,14 +199,14 @@ function ModelCard({
   const hasThinking = model.efforts.includes("low");
 
   return (
-    <Card className={cn("overflow-hidden", isDefault && "border-cyan-400/25")}>
+    <Card className={cn("overflow-hidden", isDefault && "border-pink-400/25")}>
       <CardContent className="space-y-3.5 p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="truncate font-mono text-[13.5px] font-semibold text-slate-50">{model.name}</h3>
               {isDefault ? (
-                <Badge variant="secondary" className="gap-1 border-cyan-400/25 bg-cyan-400/10 text-cyan-200">
+                <Badge variant="secondary" className="gap-1 border-pink-400/25 bg-pink-400/10 text-pink-200">
                   <Check className="h-3 w-3" aria-hidden="true" />
                   Default
                 </Badge>
@@ -258,7 +258,7 @@ function ModelCard({
 
         <div className="flex flex-wrap items-center gap-2">
           {isDefault ? (
-            <Badge variant="secondary" className="border-cyan-400/25 bg-cyan-400/10 text-cyan-200">
+            <Badge variant="secondary" className="border-pink-400/25 bg-pink-400/10 text-pink-200">
               Active on /local/v1
             </Badge>
           ) : (
@@ -666,7 +666,7 @@ export function LocalAIPage() {
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-200">
                       <span className="flex items-center gap-2">
-                        {setupRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-300" /> : null}
+                        {setupRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin text-pink-300" /> : null}
                         {setupJob?.message ?? "Ready"}
                       </span>
                       {setupProgress !== null ? (
@@ -676,7 +676,7 @@ export function LocalAIPage() {
                     {setupProgress !== null ? (
                       <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                         <div
-                          className="h-full rounded-full bg-cyan-400 transition-[width]"
+                          className="h-full rounded-full bg-pink-400 transition-[width]"
                           style={{ width: `${Math.max(0, Math.min(100, setupProgress))}%` }}
                         />
                       </div>
@@ -715,7 +715,7 @@ export function LocalAIPage() {
           <Card className={data.available ? "border-emerald-400/25" : undefined}>
             <CardHeader className="pb-2">
               <CardTitle className="flex flex-wrap items-center gap-2 text-[13px]">
-                <Cpu className="h-4 w-4 text-cyan-300" />
+                <Cpu className="h-4 w-4 text-pink-300" />
                 Local LLM gateway
                 {data.available ? (
                   <Badge variant="secondary" className="gap-1 border-emerald-400/30 bg-emerald-500/10 text-emerald-200">
@@ -743,7 +743,7 @@ export function LocalAIPage() {
                       variant="ghost"
                       size="icon-sm"
                       aria-label="Copy local LLM gateway URL"
-                      className="shrink-0 text-muted-foreground hover:text-cyan-200"
+                      className="shrink-0 text-muted-foreground hover:text-pink-200"
                     />
                   </div>
                   <p className="mt-0.5 text-[10.5px] text-muted-foreground/70">
@@ -762,7 +762,7 @@ export function LocalAIPage() {
                       variant="ghost"
                       size="icon-sm"
                       aria-label="Copy local LLM control API URL"
-                      className="shrink-0 text-muted-foreground hover:text-cyan-200"
+                      className="shrink-0 text-muted-foreground hover:text-pink-200"
                     />
                   </div>
                   <p className="mt-0.5 text-[10.5px] text-muted-foreground/70">
@@ -787,7 +787,7 @@ export function LocalAIPage() {
                       if (nextRow && !nextRow.efforts.includes(effortDraft)) setEffortDraft("off");
                     }}
                     disabled={savingConfig || models.length === 0}
-                    className="h-8 w-full rounded-lg border border-white/[0.09] bg-[#070c16]/80 px-2.5 text-[12px] text-foreground shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)] focus-visible:border-cyan-400/60 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                    className="h-8 w-full rounded-lg border border-white/[0.09] bg-[#0e1017]/80 px-2.5 text-[12px] text-foreground shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)] focus-visible:border-pink-400/60 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {models.length === 0 ? <option value="">No models detected</option> : null}
                     {models.map((model) => (
@@ -891,7 +891,7 @@ export function LocalAIPage() {
           <Card className={running ? "border-emerald-400/25" : undefined}>
             <CardHeader className="pb-2">
               <CardTitle className="flex flex-wrap items-center gap-2 text-[13px]">
-                <Cpu className="h-4 w-4 text-cyan-300" />
+                <Cpu className="h-4 w-4 text-pink-300" />
                 Ollama service
                 {running ? (
                   <Badge variant="secondary" className="gap-1 border-emerald-400/30 bg-emerald-500/10 text-emerald-200">

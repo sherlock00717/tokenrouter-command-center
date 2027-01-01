@@ -438,7 +438,7 @@ function AccountDialog({ open, onOpenChange, editing, onSaved, preset = null }: 
                           onChange={(e) => set("model", e.target.value)}
                           disabled={saving}
                           aria-label="Choose a local Ollama model"
-                          className="h-9 w-full rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 font-mono text-[12px] text-slate-100 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cyan-400/40 disabled:opacity-50"
+                          className="h-9 w-full rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 font-mono text-[12px] text-slate-100 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-pink-400/40 disabled:opacity-50"
                         >
                           <option value="">Choose a local model…</option>
                           {ollamaModels.map((model) => (
@@ -539,7 +539,7 @@ function AccountDialog({ open, onOpenChange, editing, onSaved, preset = null }: 
                 value={form.proxy_mode}
                 onChange={(e) => set("proxy_mode", e.target.value as ProxyMode)}
                 disabled={saving}
-                className="h-9 w-full rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 text-[12.5px] text-slate-100 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-cyan-400/40 disabled:opacity-50"
+                className="h-9 w-full rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 text-[12.5px] text-slate-100 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-pink-400/40 disabled:opacity-50"
               >
                 <option value="direct">Direct connection (no proxy)</option>
                 <option value="manual">Manual proxy URL</option>
@@ -555,7 +555,7 @@ function AccountDialog({ open, onOpenChange, editing, onSaved, preset = null }: 
                 <p className="text-[11px] leading-relaxed text-muted-foreground/80">
                   The gateway picks a proxy from the pool automatically and tries the next proxy when one fails.
                   Manage the list on the{" "}
-                  <Link to="/proxies" className="text-cyan-300 underline-offset-2 hover:underline">
+                  <Link to="/proxies" className="text-pink-300 underline-offset-2 hover:underline">
                     Proxy Pool
                   </Link>{" "}
                   page.
@@ -844,26 +844,23 @@ function AccountCard({
     <Card
       className={cn(
         "overflow-hidden transition-colors",
-        account.is_active && "border-cyan-400/30 shadow-[0_0_0_1px_rgba(34,211,238,0.08),0_24px_60px_-30px_rgba(34,211,238,0.35)]",
+        account.is_active && "border-pink-400/25",
         !account.enabled && "opacity-80",
       )}
     >
-      {account.is_active ? (
-        <div aria-hidden="true" className="h-px w-full bg-gradient-to-r from-transparent via-cyan-400/80 to-transparent" />
-      ) : null}
       <CardContent className="space-y-4 p-5">
         {/* Header row */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 items-start gap-3">
             <div
               className={cn(
-                "mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border",
+                "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
                 account.is_active
-                  ? "border-cyan-400/30 bg-cyan-400/10 text-cyan-300"
+                  ? "border-pink-400/25 bg-pink-500/10 text-pink-300"
                   : "border-white/[0.08] bg-white/[0.035] text-slate-400",
               )}
             >
-              <Server className="h-5 w-5" />
+              <Server className="h-4 w-4" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">

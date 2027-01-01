@@ -157,7 +157,7 @@ def test_settings_defaults_on_fresh_app(env_factory):
             "retry_after_max_wait_seconds": 10.0,
             "provider_cooldown_seconds": 30.0,
             "health_check_interval_seconds": 0,
-            "auto_update_from_git": 0,
+            "auto_update_from_git": 1,
         }
 
 

@@ -101,7 +101,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
     )}
     {...props}
   >
-    <span className="absolute left-2.5 flex h-4 w-4 items-center justify-center text-cyan-300">
+    <span className="absolute left-2.5 flex h-4 w-4 items-center justify-center text-pink-300">
       <DropdownMenuPrimitive.ItemIndicator>
         <Check className="h-3.5 w-3.5" />
       </DropdownMenuPrimitive.ItemIndicator>
@@ -123,7 +123,7 @@ const DropdownMenuRadioItem = React.forwardRef<
     )}
     {...props}
   >
-    <span className="absolute left-2.5 flex h-4 w-4 items-center justify-center text-cyan-300">
+    <span className="absolute left-2.5 flex h-4 w-4 items-center justify-center text-pink-300">
       <DropdownMenuPrimitive.ItemIndicator>
         <Circle className="h-2 w-2 fill-current" />
       </DropdownMenuPrimitive.ItemIndicator>

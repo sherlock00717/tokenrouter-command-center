@@ -51,6 +51,7 @@ import type {
   ServiceState,
   Settings,
   UpdateApplyResponse,
+  UpdateChangelogResponse,
   UpdateStatusResponse,
   SettingsPatch,
   TestResult,
@@ -597,6 +598,12 @@ export const updateApi = {
   check: () => apiRequest<UpdateStatusResponse>("/update/check", { method: "POST" }),
   /** POST /api/update/apply — start a background git update job. */
   apply: () => apiRequest<UpdateApplyResponse>("/update/apply", { method: "POST" }),
+  /** GET /api/update/changelog — pending changelog from the last update, if any. */
+  changelog: (signal?: AbortSignal) =>
+    apiRequest<UpdateChangelogResponse>("/update/changelog", { signal }),
+  /** POST /api/update/changelog/ack — mark the changelog as seen. */
+  ackChangelog: () =>
+    apiRequest<{ ok: boolean; cleared: boolean }>("/update/changelog/ack", { method: "POST" }),
 };
 
 export const hostApi = {

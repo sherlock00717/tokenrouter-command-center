@@ -25,7 +25,7 @@ export function ConstructionNotice({
 }: ConstructionNoticeProps) {
   return (
     <Card className={cn("overflow-hidden", className)}>
-      <div aria-hidden="true" className="h-px w-full bg-gradient-to-r from-transparent via-cyan-400/50 to-transparent" />
+      <div aria-hidden="true" className="h-px w-full bg-gradient-to-r from-transparent via-pink-400/50 to-transparent" />
       <div className="flex flex-col gap-6 p-6 sm:flex-row sm:items-start sm:p-7">
         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-violet-400/20 bg-violet-400/[0.08] text-violet-300 shadow-[0_0_28px_-10px_rgba(167,139,250,0.6)]">
           <Construction className="h-5 w-5" aria-hidden="true" />
@@ -50,7 +50,7 @@ export function ConstructionNotice({
                   >
                     <span
                       aria-hidden="true"
-                      className="h-1 w-1 rounded-full bg-cyan-400 shadow-[0_0_6px_rgba(34,211,238,0.9)]"
+                      className="h-1 w-1 rounded-full bg-pink-400 shadow-[0_0_6px_rgba(236,72,153,0.9)]"
                     />
                     {item}
                   </li>

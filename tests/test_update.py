@@ -29,7 +29,13 @@ def _init_repos(tmp_path: Path):
     _git(seed, "config", "user.email", "test@example.com")
     _git(seed, "config", "user.name", "Test User")
     (seed / "README.txt").write_text("one\n", encoding="utf-8")
-    _git(seed, "add", "README.txt")
+    (seed / "VERSION").write_text("1.2.0\n", encoding="utf-8")
+    (seed / "CHANGELOG.md").write_text(
+        "# Changelog\n\n## [1.2.0] — 2027-02-01 — Test release\n\n"
+        "- First changelog line\n- Second changelog line\n\n## [1.1.0]\n\n- Old line\n",
+        encoding="utf-8",
+    )
+    _git(seed, "add", "README.txt", "VERSION", "CHANGELOG.md")
     _git(seed, "commit", "-m", "First commit")
     _git(seed, "push", "-u", "origin", "HEAD")
     clone = tmp_path / "app"
@@ -93,6 +99,49 @@ def test_update_status_check_apply_and_already_up_to_date(env, monkeypatch, tmp_
     assert again.json()["started"] is False
 
 
+def test_update_saves_changelog_once_after_apply(env, monkeypatch, tmp_path):
+    _remote, seed, clone = _init_repos(tmp_path)
+    monkeypatch.setenv("TRCC_UPDATE_APP_DIR", str(clone))
+    monkeypatch.setenv("TRCC_UPDATE_NO_RESTART", "1")
+
+    before = env.client.get("/api/update/changelog", headers=env.gateway_headers)
+    assert before.status_code == 200, before.text
+    assert before.json()["changelog"] is None
+
+    (seed / "README.txt").write_text("two\n", encoding="utf-8")
+    _git(seed, "add", "README.txt")
+    _git(seed, "commit", "-m", "Second commit")
+    _git(seed, "push")
+
+    apply = env.client.post("/api/update/apply", headers=env.gateway_headers)
+    assert apply.status_code == 200, apply.text
+    assert apply.json()["started"] is True
+
+    deadline = time.time() + 20.0
+    latest: dict = {}
+    while time.time() < deadline:
+        latest = env.client.get("/api/update/status", headers=env.gateway_headers).json()
+        if not latest["job"]["running"]:
+            break
+        time.sleep(0.1)
+    assert latest["job"]["phase"] == "done", latest
+
+    pending = env.client.get("/api/update/changelog", headers=env.gateway_headers)
+    assert pending.status_code == 200, pending.text
+    changelog = pending.json()["changelog"]
+    assert changelog is not None
+    assert changelog["version"] == "1.2.0"
+    assert changelog["changes"] == ["First changelog line", "Second changelog line"]
+    assert changelog["from_commit"] and changelog["to_commit"]
+    assert any(item["subject"] == "Second commit" for item in changelog["commits"])
+
+    ack = env.client.post("/api/update/changelog/ack", headers=env.gateway_headers)
+    assert ack.status_code == 200, ack.text
+    assert ack.json()["cleared"] is True
+    after = env.client.get("/api/update/changelog", headers=env.gateway_headers)
+    assert after.json()["changelog"] is None
+
+
 def test_update_rejects_dirty_checkout(env, monkeypatch, tmp_path):
     _remote, _seed, clone = _init_repos(tmp_path)
     monkeypatch.setenv("TRCC_UPDATE_APP_DIR", str(clone))
@@ -145,6 +194,17 @@ def test_update_reports_non_git_install(env, monkeypatch, tmp_path):
 
 
 def test_auto_update_setting_is_validated_and_saved(env):
+    resp = env.client.get("/api/settings", headers=env.gateway_headers)
+    assert resp.status_code == 200
+    # Auto update is on by default.
+    assert resp.json()["auto_update_from_git"] == 1
+
+    off = env.client.put(
+        "/api/settings", json={"auto_update_from_git": 0}, headers=env.gateway_headers
+    )
+    assert off.status_code == 200, off.text
+    assert off.json()["auto_update_from_git"] == 0
+
     ok = env.client.put(
         "/api/settings", json={"auto_update_from_git": 1}, headers=env.gateway_headers
     )

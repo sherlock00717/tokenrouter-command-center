@@ -208,10 +208,10 @@ export function HermesPage() {
           {/* Connection facts */}
           <div className="grid gap-4 lg:grid-cols-2">
             <Card className="overflow-hidden">
-              <div aria-hidden="true" className="h-px w-full bg-gradient-to-r from-transparent via-cyan-400/70 to-violet-400/40" />
+              <div aria-hidden="true" className="h-px w-full bg-gradient-to-r from-transparent via-pink-400/70 to-violet-400/40" />
               <CardHeader className="pb-2">
                 <CardTitle className="flex items-center gap-2 text-[13px]">
-                  <Link2 className="h-4 w-4 text-cyan-300" />
+                  <Link2 className="h-4 w-4 text-pink-300" />
                   Connection settings
                 </CardTitle>
               </CardHeader>
@@ -219,7 +219,7 @@ export function HermesPage() {
                 <div>
                   <p className="section-label mb-1.5">Base URL</p>
                   <div className="flex items-center gap-2">
-                    <code className="panel-inset block min-w-0 flex-1 truncate px-3 py-2.5 font-mono text-[13px] text-cyan-100">
+                    <code className="panel-inset block min-w-0 flex-1 truncate px-3 py-2.5 font-mono text-[13px] text-pink-100">
                       {baseUrl}
                     </code>
                     <CopyButton value={baseUrl} iconOnly label="Copy base URL" toast="Base URL copied" variant="outline" className="h-10 w-10" />
@@ -303,7 +303,7 @@ export function HermesPage() {
               <Card>
                 <CardHeader className="pb-2">
                   <CardTitle className="flex items-center gap-2 text-[13px]">
-                    <Server className="h-4 w-4 text-cyan-300" />
+                    <Server className="h-4 w-4 text-pink-300" />
                     Active accounts
                   </CardTitle>
                 </CardHeader>
@@ -449,7 +449,7 @@ export function HermesPage() {
                 <>
                   <div>
                     <p className="section-label mb-1">Base URL</p>
-                    <code className="panel-inset block px-3 py-2.5 font-mono text-[12.5px] text-cyan-100">
+                    <code className="panel-inset block px-3 py-2.5 font-mono text-[12.5px] text-pink-100">
                       {ollama.base_url}
                     </code>
                   </div>
@@ -480,7 +480,7 @@ export function HermesPage() {
             <Card>
               <CardHeader className="flex-row items-center justify-between gap-2 pb-2">
                 <CardTitle className="flex items-center gap-2 text-[13px]">
-                  <Terminal className="h-4 w-4 text-cyan-300" />
+                  <Terminal className="h-4 w-4 text-pink-300" />
                   Test with curl
                 </CardTitle>
                 <CopyButton value={curlSnippet} label="Copy" toast="curl command copied" variant="ghost" size="sm" />
@@ -539,7 +539,7 @@ export function HermesPage() {
               <ul className="space-y-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
                 {info.notes.map((note, index) => (
                   <li key={index} className="flex items-start gap-2">
-                    <span aria-hidden="true" className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-cyan-400/70" />
+                    <span aria-hidden="true" className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-pink-400/70" />
                     <span>{note}</span>
                   </li>
                 ))}
