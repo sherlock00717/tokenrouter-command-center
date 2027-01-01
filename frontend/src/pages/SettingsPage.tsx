@@ -245,6 +245,14 @@ export function SettingsPage() {
     } catch (err) {
       if (signal?.aborted) return;
       setUpdateError(getErrorMessage(err, "Could not read the update state."));
+      if (fetchRemote) {
+        try {
+          const fallback = await updateApi.status(signal);
+          if (!signal?.aborted) setUpdateData(fallback);
+        } catch {
+          // Keep the error message above when even the local status fails.
+        }
+      }
     } finally {
       if (!signal?.aborted) {
         setUpdateLoading(false);

@@ -510,3 +510,22 @@ def test_cooldown_is_scoped_per_account_when_provider_has_multiple_accounts(env)
     assert resp3.status_code == 200, resp3.text
     assert env.transport.requests[-1].origin == "http://127.0.0.1:9002"
     assert _provider_row(env, "OtherProvider")["cooldown_until"] <= time.time()
+
+
+def test_runtime_reload_ignores_provider_wide_cooldown_for_multiple_accounts(env):
+    env.add_active_account(
+        "Multi A", provider="MultiProvider", base_url=UPSTREAM_BASE, api_key=UPSTREAM_KEY
+    )
+    env.add_active_account(
+        "Multi B", provider="MultiProvider", base_url=SECOND_UPSTREAM_BASE, api_key=SECOND_UPSTREAM_KEY
+    )
+    env.db.execute(
+        "INSERT INTO provider_state (provider, cooldown_until, cooldown_reason) VALUES (?, ?, ?) "
+        "ON CONFLICT(provider) DO UPDATE SET cooldown_until = excluded.cooldown_until, "
+        "cooldown_reason = excluded.cooldown_reason",
+        ("MultiProvider", time.time() + 60, "HTTP 429"),
+    )
+
+    env.state.gateway._load_runtime_state()
+
+    assert "MultiProvider" not in env.state.gateway.status_snapshot()["cooldowns"]

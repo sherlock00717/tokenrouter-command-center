@@ -580,7 +580,6 @@ export interface ServiceHealth {
 export interface UpdateCommit {
   commit: string;
   subject: string;
-  date: string;
 }
 
 export interface UpdateRepoStatus {
@@ -592,11 +591,9 @@ export interface UpdateRepoStatus {
   current_commit: string | null;
   current_short: string | null;
   current_subject: string | null;
-  current_date: string | null;
   remote_commit: string | null;
   remote_short: string | null;
   remote_subject: string | null;
-  remote_date: string | null;
   behind: number;
   ahead: number;
   dirty: boolean;
@@ -613,11 +610,7 @@ export interface UpdateJob {
   phase: string;
   message: string;
   error: string | null;
-  auto: boolean;
   updated: boolean;
-  old_commit: string | null;
-  new_commit: string | null;
-  changed_files: number;
   restart_required: boolean;
   restarting: boolean;
   started_at: number | null;

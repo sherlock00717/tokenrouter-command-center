@@ -109,6 +109,25 @@ def test_update_rejects_dirty_checkout(env, monkeypatch, tmp_path):
     assert apply.status_code == 409
 
 
+def test_update_rejects_local_commits_ahead_of_remote(env, monkeypatch, tmp_path):
+    _remote, _seed, clone = _init_repos(tmp_path)
+    monkeypatch.setenv("TRCC_UPDATE_APP_DIR", str(clone))
+    (clone / "LOCAL.txt").write_text("local\n", encoding="utf-8")
+    _git(clone, "add", "LOCAL.txt")
+    _git(clone, "commit", "-m", "Local only commit")
+
+    check = env.client.post("/api/update/check", headers=env.gateway_headers)
+    assert check.status_code == 200, check.text
+    status = check.json()["status"]
+    assert status["ahead"] == 1
+    assert status["update_available"] is False
+    assert status["can_update"] is False
+    assert "local commit" in (status["error"] or "").lower()
+
+    apply = env.client.post("/api/update/apply", headers=env.gateway_headers)
+    assert apply.status_code == 409
+
+
 def test_update_reports_non_git_install(env, monkeypatch, tmp_path):
     plain = tmp_path / "plain"
     plain.mkdir()

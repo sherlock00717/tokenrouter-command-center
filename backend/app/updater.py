@@ -114,14 +114,9 @@ def _commit_subject(repo: Path, ref: str) -> str | None:
     return out if rc == 0 and out else None
 
 
-def _commit_date(repo: Path, ref: str) -> str | None:
-    rc, out, _ = _git(["log", "-1", "--format=%cI", ref], repo, timeout=10.0)
-    return out if rc == 0 and out else None
-
-
 def _list_commits(repo: Path, old_ref: str, new_ref: str) -> list[dict[str, str]]:
     rc, out, _ = _git(
-        ["log", f"--max-count={_MAX_COMMITS}", "--format=%h%x1f%s%x1f%cI", f"{old_ref}..{new_ref}"],
+        ["log", f"--max-count={_MAX_COMMITS}", "--format=%h%x1f%s", f"{old_ref}..{new_ref}"],
         repo,
         timeout=10.0,
     )
@@ -129,15 +124,9 @@ def _list_commits(repo: Path, old_ref: str, new_ref: str) -> list[dict[str, str]
         return []
     commits: list[dict[str, str]] = []
     for line in out.splitlines():
-        parts = line.split("\x1f")
-        if len(parts) >= 2:
-            commits.append(
-                {
-                    "commit": parts[0],
-                    "subject": parts[1],
-                    "date": parts[2] if len(parts) > 2 else "",
-                }
-            )
+        commit, _, subject = line.partition("\x1f")
+        if commit and subject:
+            commits.append({"commit": commit, "subject": subject})
     return commits
 
 
@@ -153,11 +142,9 @@ def repo_status(fetch: bool = False) -> dict[str, Any]:
         "current_commit": None,
         "current_short": None,
         "current_subject": None,
-        "current_date": None,
         "remote_commit": None,
         "remote_short": None,
         "remote_subject": None,
-        "remote_date": None,
         "behind": 0,
         "ahead": 0,
         "dirty": False,
@@ -190,8 +177,7 @@ def repo_status(fetch: bool = False) -> dict[str, Any]:
     status["branch"] = branch
 
     rc, url, _ = _git(["remote", "get-url", "origin"], repo, timeout=10.0)
-    env_url = os.environ.get("TRCC_UPDATE_REMOTE_URL", "").strip()
-    status["repo_url"] = _safe_remote(env_url or (url if rc == 0 else "") or DEFAULT_REPO_URL)
+    status["repo_url"] = _safe_remote((url if rc == 0 else "") or DEFAULT_REPO_URL)
 
     rc, commit, err = _git(["rev-parse", "HEAD"], repo, timeout=10.0)
     if rc != 0 or not commit:
@@ -200,7 +186,6 @@ def repo_status(fetch: bool = False) -> dict[str, Any]:
     status["current_commit"] = commit
     status["current_short"] = commit[:7]
     status["current_subject"] = _commit_subject(repo, "HEAD")
-    status["current_date"] = _commit_date(repo, "HEAD")
 
     rc, porcelain, _ = _git(["status", "--porcelain", "--untracked-files=no"], repo, timeout=10.0)
     if rc == 0 and porcelain:
@@ -228,7 +213,6 @@ def repo_status(fetch: bool = False) -> dict[str, Any]:
         status["remote_commit"] = remote_commit
         status["remote_short"] = remote_commit[:7]
         status["remote_subject"] = _commit_subject(repo, remote_ref)
-        status["remote_date"] = _commit_date(repo, remote_ref)
         rc, counts, _ = _git(
             ["rev-list", "--left-right", "--count", f"HEAD...{remote_ref}"], repo, timeout=10.0
         )
@@ -245,16 +229,23 @@ def repo_status(fetch: bool = False) -> dict[str, Any]:
     status["update_available"] = bool(
         status["remote_commit"] and status["remote_commit"] != status["current_commit"] and status["behind"] > 0
     )
-    status["can_update"] = bool(
-        status["is_git_repo"]
-        and not status["dirty"]
-        and fetch_error is None
-        and status["branch"] is not None
-    )
-    if status["dirty"] and status["error"] is None:
+    if status["error"] is None and status["dirty"]:
         status["error"] = (
             f"The checkout has {status['dirty_files']} changed file(s). Commit or stash them before updating."
         )
+    elif status["error"] is None and status["ahead"] > 0:
+        status["error"] = (
+            f"The checkout has {status['ahead']} local commit(s) that are not on the remote branch. "
+            "Push or remove them before updating."
+        )
+    status["can_update"] = bool(
+        status["is_git_repo"]
+        and not status["dirty"]
+        and status["ahead"] == 0
+        and fetch_error is None
+        and status["error"] is None
+        and status["branch"] is not None
+    )
     return status
 
 
@@ -264,11 +255,7 @@ def _job_defaults() -> dict[str, Any]:
         "phase": "idle",
         "message": "No update has been started.",
         "error": None,
-        "auto": False,
         "updated": False,
-        "old_commit": None,
-        "new_commit": None,
-        "changed_files": 0,
         "restart_required": False,
         "restarting": False,
         "started_at": None,
@@ -381,35 +368,10 @@ def _schedule_restart() -> bool:
     return True
 
 
-def _update_worker(state: Any, repo: Path, branch: str, old_commit: str, auto: bool) -> None:
+def _update_worker(state: Any, repo: Path, old_commit: str, target_commit: str) -> None:
     try:
-        _set_job(
-            state,
-            running=True,
-            phase="fetching",
-            message="Fetching the latest commit from the git remote...",
-            error=None,
-            auto=auto,
-            updated=False,
-            old_commit=old_commit,
-            new_commit=None,
-            changed_files=0,
-            restart_required=False,
-            restarting=False,
-        )
-        rc, _, err = _git(["fetch", "--quiet", "origin"], repo, timeout=GIT_TIMEOUT_SECONDS)
-        if rc != 0:
-            raise RuntimeError(f"git fetch failed: {_short_error(err)}")
-
-        remote_ref = f"origin/{branch}"
-        if not _verify_ref(repo, remote_ref):
-            if _verify_ref(repo, "origin/main"):
-                remote_ref = "origin/main"
-            else:
-                raise RuntimeError("No remote branch was found for this checkout.")
-
         _set_job(state, phase="pulling", message="Applying the latest commit (fast-forward only)...")
-        rc, _, err = _git(["merge", "--ff-only", remote_ref], repo, timeout=GIT_TIMEOUT_SECONDS)
+        rc, _, err = _git(["merge", "--ff-only", target_commit], repo, timeout=GIT_TIMEOUT_SECONDS)
         if rc != 0:
             raise RuntimeError(f"git merge --ff-only failed: {_short_error(err)}")
 
@@ -419,7 +381,6 @@ def _update_worker(state: Any, repo: Path, branch: str, old_commit: str, auto: b
 
         rc, changed_out, _ = _git(["diff", "--name-only", old_commit, new_commit], repo, timeout=10.0)
         changed = [line for line in changed_out.splitlines() if line.strip()] if rc == 0 else []
-        _set_job(state, new_commit=new_commit, changed_files=len(changed))
 
         if "requirements.txt" in changed or "requirements-dev.txt" in changed:
             _set_job(state, phase="installing", message="Installing updated backend dependencies...")
@@ -462,28 +423,22 @@ def _update_worker(state: Any, repo: Path, branch: str, old_commit: str, auto: b
         )
 
 
-def start_update(state: Any, status: dict[str, Any], *, auto: bool = False) -> bool:
+def start_update(state: Any, status: dict[str, Any]) -> bool:
     """Start the background update worker when the checkout can be updated."""
     if not status.get("update_available") or not status.get("can_update"):
         return False
     if not _JOB_LOCK.acquire(blocking=False):
         return False
-    job = job_snapshot(state)
-    if job.get("running"):
+    if job_snapshot(state).get("running"):
         _JOB_LOCK.release()
         return False
-    repo = app_dir()
     _set_job(
         state,
         running=True,
         phase="starting",
         message="Starting the git update...",
         error=None,
-        auto=auto,
         updated=False,
-        old_commit=status.get("current_commit"),
-        new_commit=None,
-        changed_files=0,
         restart_required=False,
         restarting=False,
         started_at=time.time(),
@@ -494,10 +449,9 @@ def start_update(state: Any, status: dict[str, Any], *, auto: bool = False) -> b
         try:
             _update_worker(
                 state,
-                repo,
-                str(status.get("branch") or "main"),
+                app_dir(),
                 str(status.get("current_commit") or ""),
-                auto,
+                str(status.get("remote_commit") or ""),
             )
         finally:
             _JOB_LOCK.release()
@@ -534,22 +488,11 @@ def update_apply(
     _: AuthContext = Depends(require_mutation_auth),
     state: Any = Depends(get_state),
 ) -> dict[str, Any]:
-    job = job_snapshot(state)
-    if job.get("running"):
+    if job_snapshot(state).get("running"):
         raise HTTPException(status_code=409, detail="An update is already running.")
     status = repo_status(fetch=True)
-    if not status["is_git_repo"]:
-        raise HTTPException(status_code=409, detail=status["error"] or "This install is not a git checkout.")
-    if status["dirty"]:
-        raise HTTPException(
-            status_code=409,
-            detail=status["error"] or "The checkout has local changes. Commit or stash them before updating.",
-        )
-    if status["ahead"] > 0 and not status["update_available"]:
-        raise HTTPException(
-            status_code=409,
-            detail="This checkout has local commits that are not on the remote branch. Update manually.",
-        )
+    if not status["can_update"]:
+        raise HTTPException(status_code=409, detail=status["error"] or "This checkout cannot be updated.")
     if not status["update_available"]:
         return {
             "started": False,
@@ -557,10 +500,7 @@ def update_apply(
             "status": status,
             "job": job_snapshot(state),
         }
-    if not status["can_update"]:
-        raise HTTPException(status_code=409, detail=status["error"] or "This checkout cannot be updated.")
-    started = start_update(state, status)
-    if not started:
+    if not start_update(state, status):
         raise HTTPException(status_code=409, detail="An update is already running.")
     return {
         "started": True,
@@ -582,10 +522,9 @@ async def auto_update_loop(state: Any) -> None:
                 continue
             status = await asyncio.to_thread(repo_status, True)
             if status.get("update_available") and status.get("can_update"):
-                start_update(state, status, auto=True)
+                start_update(state, status)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - keep the loop alive
             logger.warning("Auto update check failed: %s", type(exc).__name__)
 
-# Git auto-update smoke-test marker (harmless).

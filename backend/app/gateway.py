@@ -379,6 +379,13 @@ class GatewayEngine:
             if aid is not None:
                 self._account_tokens.setdefault(int(aid), deque()).append((ts, tokens))
         self._cooldowns.clear()
+        multi_account_providers = {
+            str(row["provider"])
+            for row in db.query_all(
+                "SELECT provider FROM accounts WHERE enabled = 1 AND is_active = 1 "
+                "GROUP BY provider HAVING COUNT(*) > 1"
+            )
+        }
         for row in db.query_all(
             "SELECT provider, cooldown_until, cooldown_reason, last_status FROM provider_state "
             "WHERE cooldown_until > ?",
@@ -388,7 +395,7 @@ class GatewayEngine:
             until = float(row["cooldown_until"] or 0.0)
             reason = str(row.get("cooldown_reason") or "")
             status = 429 if "429" in reason else (503 if "503" in reason else int(row.get("last_status") or 429))
-            if until > now:
+            if until > now and provider not in multi_account_providers:
                 self._cooldowns[provider] = (until, status, reason)
 
     # ------------------------------------------------------------------
@@ -793,9 +800,6 @@ class GatewayEngine:
         latency_ms: float,
         headers: dict[str, str] | None = None,
         rate_limited: bool = False,
-        cooldown_until: float | None = None,
-        cooldown_reason: str | None = None,
-        provider_status: int | None = None,
         touch_account: bool = True,
     ) -> None:
         now = time.time()
@@ -808,18 +812,6 @@ class GatewayEngine:
         }
         if headers:
             fields["rate_limit_headers"] = self._serialize_rate_headers(headers)
-        if cooldown_until is not None:
-            scope = self._cooldown_scope(ctx.provider, ctx.account_id)
-            clean_reason = redact_text(cooldown_reason or "", limit=200) if cooldown_reason else None
-            if scope == ctx.provider:
-                fields["cooldown_until"] = float(cooldown_until)
-                fields["cooldown_reason"] = clean_reason
-            if cooldown_until > now:
-                self._cooldowns[scope] = (
-                    float(cooldown_until),
-                    int(provider_status if provider_status is not None else status),
-                    cooldown_reason or "",
-                )
         if ctx.kind == "health" and touch_account:
             self._increment_health_failures(ctx.provider)
         self._update_provider(ctx.provider, fields)
@@ -2080,9 +2072,6 @@ class GatewayEngine:
                         latency_ms=max(0.0, (time.time() - ctx.ts) * 1000.0),
                         headers=header_arg,
                         rate_limited=True,
-                        cooldown_until=until,
-                        cooldown_reason=reason,
-                        provider_status=status,
                         touch_account=True,
                     )
                     self._finalize_request(
