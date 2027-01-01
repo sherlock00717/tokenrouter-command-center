@@ -9,6 +9,8 @@ restarts the systemd user service when that service is active.
 """
 from __future__ import annotations
 
+# Live update check marker.
+
 import asyncio
 import logging
 import os
