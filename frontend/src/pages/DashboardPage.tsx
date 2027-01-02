@@ -503,7 +503,7 @@ export function DashboardPage() {
         icon={LayoutDashboard}
         eyebrow="Overview"
         title="Dashboard"
-        description="Live request volume, token throughput, latency and gateway health — streamed from the local gateway every two seconds."
+        description="Live request volume, token throughput, latency and gateway health — streamed from the local gateway every two seconds. Highlights: active, idle, and error graph states."
         actions={headerActions}
       />
 
