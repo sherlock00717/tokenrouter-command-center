@@ -1,4 +1,4 @@
-"""Retry/backoff, provider cooldown, upstream error mapping, no auto-switching."""
+"""Retry/backoff, provider cooldown, upstream error mapping, account selection skips bad accounts."""
 from __future__ import annotations
 
 import time
@@ -499,6 +499,47 @@ def test_no_switch_mid_request_and_next_request_uses_next_account(env):
     assert _account_row(env, b["id"])["connection_status"] == "connected"
 
 
+def test_select_account_skips_bad_accounts_only_during_cooldown(env):
+    a = env.add_active_account(
+        "Account A", provider="ProviderA", base_url=UPSTREAM_BASE, api_key=UPSTREAM_KEY
+    )
+    b = env.add_account(
+        "Account B", provider="ProviderB", base_url=SECOND_UPSTREAM_BASE, api_key=SECOND_UPSTREAM_KEY
+    )
+    future = time.time() + 60
+
+    # An errored account is skipped while its cooldown is active.
+    env.db.execute(
+        "UPDATE accounts SET connection_status = 'error', cooldown_until = ? WHERE id = ?",
+        (future, a["id"]),
+    )
+    account, model = env.state.gateway._select_account()
+    assert account is not None
+    assert account["id"] == b["id"]
+
+    # A rate-limited account is also skipped while its cooldown is active.
+    env.db.execute(
+        "UPDATE accounts SET connection_status = 'connected', cooldown_until = 0 WHERE id = ?",
+        (a["id"],),
+    )
+    env.db.execute(
+        "UPDATE accounts SET connection_status = 'rate_limited', cooldown_until = ? WHERE id = ?",
+        (future, b["id"]),
+    )
+    account, model = env.state.gateway._select_account()
+    assert account is not None
+    assert account["id"] == a["id"]
+
+    # After the cooldown ends, the bad account is eligible for a retry again.
+    env.db.execute(
+        "UPDATE accounts SET cooldown_until = ? WHERE id = ?",
+        (time.time() - 1, b["id"]),
+    )
+    account, model = env.state.gateway._select_account()
+    assert account is not None
+    assert account["id"] == b["id"]
+
+
 def test_cooldown_is_scoped_per_account_when_provider_has_multiple_accounts(env):
     shared_a = env.add_active_account(
         "Shared A", provider="SharedProvider", base_url=UPSTREAM_BASE, api_key=UPSTREAM_KEY
@@ -570,3 +611,127 @@ def test_runtime_reload_ignores_provider_wide_cooldown_for_multiple_accounts(env
     env.state.gateway._load_runtime_state()
 
     assert "MultiProvider" not in env.state.gateway.status_snapshot()["cooldowns"]
+
+
+def test_rate_limited_account_retries_after_cooldown_and_reconnects(env):
+    a = env.add_active_account(
+        "Rate A", provider="ProviderA", base_url=UPSTREAM_BASE, api_key=UPSTREAM_KEY
+    )
+    b = env.add_account(
+        "Rate B", provider="ProviderB", base_url=SECOND_UPSTREAM_BASE, api_key=SECOND_UPSTREAM_KEY
+    )
+
+    def handler(rec):
+        if rec.origin == "http://127.0.0.1:9001":
+            return error_response(429, "limited", headers={"Retry-After": "60"})
+        return ok_chat_response(content="from B")
+
+    env.transport.handler = handler
+    first = env.chat()
+    assert_openai_error(first, status=429, code=RATE_LIMIT_GIVEUP_CODES)
+    row_a = _account_row(env, a["id"])
+    assert row_a["connection_status"] == "rate_limited"
+    assert row_a["cooldown_until"] > time.time() + 50
+    calls = env.transport.call_count
+
+    # While A cools down, traffic goes to B.
+    second = env.chat()
+    assert second.status_code == 200, second.text
+    assert second.json()["choices"][0]["message"]["content"] == "from B"
+    assert env.transport.call_count == calls + 1
+    assert env.transport.requests[-1].origin == "http://127.0.0.1:9002"
+
+    # Finish A's cooldown and make the upstream healthy again.
+    env.db.execute("UPDATE accounts SET cooldown_until = 0 WHERE id = ?", (a["id"],))
+    env.db.execute(
+        "UPDATE provider_state SET cooldown_until = 0, cooldown_reason = NULL WHERE provider = ?",
+        ("ProviderA",),
+    )
+    env.state.gateway._cooldowns.clear()
+    env.transport.handler = lambda rec: ok_chat_response(
+        content="from A" if rec.origin == "http://127.0.0.1:9001" else "from B"
+    )
+
+    third = env.chat()
+    assert third.status_code == 200, third.text
+    assert third.json()["choices"][0]["message"]["content"] == "from A"
+    assert env.transport.requests[-1].origin == "http://127.0.0.1:9001"
+    recovered = _account_row(env, a["id"])
+    assert recovered["connection_status"] == "connected"
+    assert (recovered["cooldown_until"] or 0) <= time.time()
+    _ = b
+
+
+def test_errored_account_retries_after_cooldown_and_reconnects(env):
+    a = env.add_active_account(
+        "Error A", provider="ProviderA", base_url=UPSTREAM_BASE, api_key=UPSTREAM_KEY
+    )
+    env.add_account(
+        "Error B", provider="ProviderB", base_url=SECOND_UPSTREAM_BASE, api_key=SECOND_UPSTREAM_KEY
+    )
+
+    def failing(rec):
+        if rec.origin == "http://127.0.0.1:9001":
+            return error_response(500, "provider failure")
+        return ok_chat_response(content="from B")
+
+    env.transport.handler = failing
+    first = env.chat()
+    assert_openai_error(first, status=502, code="upstream_error")
+    row_a = _account_row(env, a["id"])
+    assert row_a["connection_status"] == "error"
+    assert row_a["cooldown_until"] > time.time()
+    calls = env.transport.call_count
+
+    # The errored account is skipped during its cooldown.
+    second = env.chat()
+    assert second.status_code == 200, second.text
+    assert env.transport.call_count == calls + 1
+    assert all(rec.origin == "http://127.0.0.1:9002" for rec in env.transport.requests[calls:])
+
+    # After its cooldown, the next round-robin turn retries it and connects it again.
+    env.db.execute("UPDATE accounts SET cooldown_until = 0 WHERE id = ?", (a["id"],))
+    env.transport.handler = lambda rec: ok_chat_response(
+        content="from A" if rec.origin == "http://127.0.0.1:9001" else "from B"
+    )
+    third = env.chat()
+    assert third.status_code == 200, third.text
+    assert third.json()["choices"][0]["message"]["content"] == "from A"
+    recovered = _account_row(env, a["id"])
+    assert recovered["connection_status"] == "connected"
+    assert (recovered["cooldown_until"] or 0) <= time.time()
+
+
+def test_single_errored_account_waits_for_cooldown_before_retrying(env):
+    a = env.add_active_account(
+        "Solo Error", provider="ProviderA", base_url=UPSTREAM_BASE, api_key=UPSTREAM_KEY
+    )
+    healthy = {"value": False}
+    env.transport.handler = lambda rec: (
+        ok_chat_response(content="back online")
+        if healthy["value"]
+        else error_response(500, "provider failure")
+    )
+
+    first = env.chat()
+    assert_openai_error(first, status=502, code="upstream_error")
+    calls = env.transport.call_count
+
+    # A new request during cooldown is blocked locally; upstream is not called.
+    second = env.chat()
+    err = assert_openai_error(second, status=429, code="provider_cooldown")
+    assert_retry_after(second, minimum=1)
+    assert "cooling down" in err["message"].lower()
+    assert "retry" in err["message"].lower()
+    assert env.transport.call_count == calls
+
+    # After the cooldown ends, the account is retried and returns to connected.
+    env.db.execute("UPDATE accounts SET cooldown_until = 0 WHERE id = ?", (a["id"],))
+    healthy["value"] = True
+    third = env.chat()
+    assert third.status_code == 200, third.text
+    assert third.json()["choices"][0]["message"]["content"] == "back online"
+    assert env.transport.call_count == calls + 1
+    recovered = _account_row(env, a["id"])
+    assert recovered["connection_status"] == "connected"
+    assert (recovered["cooldown_until"] or 0) <= time.time()

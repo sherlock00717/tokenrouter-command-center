@@ -362,6 +362,20 @@ export interface HardStopState {
   resets_at: number | null;
 }
 
+export interface AccountHealthMetrics {
+  window_seconds: number;
+  requests: number;
+  successful_requests: number;
+  failed_requests: number;
+  tokens: number;
+  requests_per_minute: number;
+  tokens_per_minute: number;
+  success_rate: number | null;
+  error_rate: number | null;
+  avg_latency_ms: number | null;
+  slow_latency_ms: number | null;
+}
+
 export interface AccountMonitoring {
   id: number;
   active_requests: number;
@@ -375,6 +389,7 @@ export interface AccountMonitoring {
   last_error_at: number | null;
   last_status: number | null;
   last_latency_ms: number | null;
+  health?: AccountHealthMetrics;
   configured: AccountConfiguredLimits;
   provider_published: ProviderPublishedLimits;
   observed: AccountObservedUsage;
@@ -401,6 +416,87 @@ export interface LimitsPolicy {
   [key: string]: string | undefined;
 }
 
+export interface ActiveRequestDetail {
+  request_id: number;
+  account_id: number | null;
+  account_name: string;
+  provider: string;
+  model: string;
+  upstream_model: string;
+  kind: RequestKind;
+  stream: boolean;
+  client?: string;
+  started_at: number;
+  elapsed_ms: number;
+  attempts?: number;
+}
+
+export interface QueuedRequestDetail {
+  request_id: number;
+  account_id: number | null;
+  account_name: string;
+  provider: string;
+  model: string;
+  upstream_model: string;
+  kind: RequestKind;
+  stream: boolean;
+  client?: string;
+  started_at: number;
+  queued_at: number;
+  waited_ms: number;
+  reason: string;
+}
+
+export interface LocalLlmActiveRequest {
+  id: number;
+  model: string;
+  client: string;
+  stream: boolean;
+  started_at: number;
+  elapsed_ms: number;
+}
+
+export interface LocalLlmMonitoringModel {
+  name: string;
+  available: boolean;
+  active_requests: number;
+  requests_5m: number;
+  success_rate: number | null;
+  last_request_at: number | null;
+  error: string | null;
+}
+
+export interface LocalLlmConnectionApp {
+  name: string;
+  count: number;
+}
+
+export interface LocalLlmConnections {
+  available: boolean;
+  target_port: number | null;
+  via_token_router: number;
+  other_count: number;
+  other_apps: LocalLlmConnectionApp[];
+  remote_count: number;
+  unknown_count: number;
+  total: number;
+}
+
+export interface LocalLlmClientCount {
+  name: string;
+  requests_5m: number;
+}
+
+export interface LocalLlmMonitoring {
+  gateway_url: string;
+  ollama_url: string;
+  active_requests: number;
+  active_request_details: LocalLlmActiveRequest[];
+  models: LocalLlmMonitoringModel[];
+  clients: LocalLlmClientCount[];
+  connections: LocalLlmConnections;
+}
+
 export interface MonitoringData {
   generated_at: number;
   /** Gateway admission settings (backend currently returns the full settings object). */
@@ -411,6 +507,9 @@ export interface MonitoringData {
   limits_policy: LimitsPolicy | string;
   providers: ProviderMonitoring[];
   accounts: AccountMonitoring[];
+  active_request_details: ActiveRequestDetail[];
+  queued_request_details?: QueuedRequestDetail[];
+  local_llm?: LocalLlmMonitoring;
   health_checks: HealthCheckMonitoring;
 }
 
@@ -432,6 +531,7 @@ export interface HistoryItem {
   /** "acct-<id>" or "deleted". */
   account_identifier: string;
   account_name: string | null;
+  client?: string;
   duration_ms: number | null;
   status: number;
   success: boolean;
@@ -555,6 +655,9 @@ export interface MonitoringHealthCheckResponse {
 export interface GatewayStatusSnapshot {
   active_requests: number;
   queued_requests: number;
+  active_by_account?: Record<string, number>;
+  active_request_details?: ActiveRequestDetail[];
+  queued_request_details?: QueuedRequestDetail[];
   cooldowns: Record<string, number>;
 }
 

@@ -66,8 +66,9 @@ function AppRoutes() {
 
 /**
  * Application root: BrowserRouter → AuthProvider → TooltipProvider.
- * Routes: /, /accounts, /proxies, /monitoring, /local-ai, /history, /hermes,
- * /settings, /login, /auth and an authenticated fallback page for unknown paths.
+ * Routes: /, /accounts, /proxies, /monitoring, /local-ai, /device,
+ * /history, /hermes, /settings, /login, /auth and an authenticated fallback
+ * page for unknown paths.
  */
 export default function App() {
   return (

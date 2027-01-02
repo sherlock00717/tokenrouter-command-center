@@ -31,6 +31,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import hoststats
+from .client_info import client_label, ollama_connections
 from .config import ollama_service, ollama_url
 from .deps import (
     AuthContext,
@@ -820,19 +821,21 @@ def _record_local_request(
     completion_tokens: int = 0,
     error: str | None = None,
     error_code: str | None = None,
+    client: str = "",
 ) -> None:
     now = time.time()
     try:
         state.db.execute(
             "INSERT INTO requests(ts, finished_at, kind, model, upstream_model, provider, "
-            "account_id, account_name, duration_ms, status, ok, input_tokens, output_tokens, "
-            "attempts, error, error_code) VALUES(?, ?, 'local', ?, ?, ?, NULL, '', ?, ?, ?, ?, ?, 1, ?, ?)",
+            "account_id, account_name, client, duration_ms, status, ok, input_tokens, output_tokens, "
+            "attempts, error, error_code) VALUES(?, ?, 'local', ?, ?, ?, NULL, '', ?, ?, ?, ?, ?, ?, 1, ?, ?)",
             (
                 started,
                 now,
                 model_name,
                 model_name,
                 LOCAL_PROVIDER,
+                str(client or ""),
                 max(0.0, (now - started) * 1000.0),
                 int(status),
                 1 if ok else 0,
@@ -844,6 +847,151 @@ def _record_local_request(
         )
     except Exception as exc:  # pragma: no cover - defensive
         logger.warning("Could not record local LLM request: %s", type(exc).__name__)
+
+
+_local_active_lock = threading.Lock()
+
+
+def _begin_local_request(
+    state: Any, model_name: str, client: str, stream: bool
+) -> tuple[int, float]:
+    started = time.time()
+    with _local_active_lock:
+        seq = int(getattr(state, "local_llm_seq", 0)) + 1
+        state.local_llm_seq = seq
+        details = getattr(state, "local_llm_active_details", None)
+        if not isinstance(details, dict):
+            details = {}
+            state.local_llm_active_details = details
+        details[seq] = {
+            "id": seq,
+            "model": model_name,
+            "client": client or "local client",
+            "stream": bool(stream),
+            "started_at": started,
+        }
+        active = getattr(state, "local_llm_active", None)
+        if isinstance(active, dict):
+            active[model_name] = int(active.get(model_name, 0)) + 1
+    return seq, started
+
+
+def _end_local_request(state: Any, model_name: str, active_id: int) -> None:
+    with _local_active_lock:
+        details = getattr(state, "local_llm_active_details", None)
+        if isinstance(details, dict):
+            details.pop(active_id, None)
+        active = getattr(state, "local_llm_active", None)
+        if isinstance(active, dict):
+            active[model_name] = max(0, int(active.get(model_name, 1)) - 1)
+
+
+def local_llm_monitoring(state: Any, now: float | None = None) -> dict[str, Any]:
+    """Return local LLM models, active requests, clients and socket usage."""
+    now = time.time() if now is None else float(now)
+    base = ollama_base_url(state)
+    active = getattr(state, "local_llm_active", {}) or {}
+    active_details: list[dict[str, Any]] = []
+    raw_details = getattr(state, "local_llm_active_details", None)
+    if isinstance(raw_details, dict):
+        for entry in list(raw_details.values()):
+            if not isinstance(entry, dict):
+                continue
+            started = float(entry.get("started_at") or now)
+            active_details.append(
+                {
+                    "id": int(entry.get("id") or 0),
+                    "model": str(entry.get("model") or ""),
+                    "client": str(entry.get("client") or "local client"),
+                    "stream": bool(entry.get("stream")),
+                    "started_at": round(started, 3),
+                    "elapsed_ms": round(max(0.0, (now - started) * 1000.0), 3),
+                }
+            )
+    active_details.sort(key=lambda item: item["started_at"])
+
+    by_model: dict[str, dict[str, Any]] = {}
+    client_counts: dict[str, int] = {}
+    try:
+        recent_rows = state.db.query_all(
+            "SELECT model, client, COUNT(*) AS count, "
+            "COALESCE(SUM(CASE WHEN ok = 1 THEN 1 ELSE 0 END), 0) AS ok_count, "
+            "COALESCE(SUM(CASE WHEN ok = 0 THEN 1 ELSE 0 END), 0) AS fail_count, "
+            "MAX(ts) AS last_ts "
+            "FROM requests WHERE kind = 'local' AND ts > ? GROUP BY model, client",
+            (now - 300.0,),
+        )
+    except Exception:
+        recent_rows = []
+    for row in recent_rows:
+        model_name = str(row.get("model") or "")
+        client_name = str(row.get("client") or "") or "local client"
+        count = int(row.get("count") or 0)
+        entry = by_model.setdefault(
+            model_name, {"requests": 0, "ok": 0, "fail": 0, "last_ts": None}
+        )
+        entry["requests"] += count
+        entry["ok"] += int(row.get("ok_count") or 0)
+        entry["fail"] += int(row.get("fail_count") or 0)
+        last_ts = row.get("last_ts")
+        if last_ts is not None and (entry["last_ts"] is None or float(last_ts) > entry["last_ts"]):
+            entry["last_ts"] = float(last_ts)
+        client_counts[client_name] = client_counts.get(client_name, 0) + count
+
+    models: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in _registry_rows(state):
+        name = str(row.get("name") or "")
+        if not name:
+            continue
+        seen.add(name)
+        stats = by_model.get(name, {})
+        requests = int(stats.get("requests", 0) or 0)
+        ok_count = int(stats.get("ok", 0) or 0)
+        models.append(
+            {
+                "name": name,
+                "available": bool(row.get("available")),
+                "active_requests": int(active.get(name, 0)),
+                "requests_5m": requests,
+                "success_rate": round((ok_count / requests) * 100.0, 2) if requests else None,
+                "last_request_at": stats.get("last_ts"),
+                "error": row.get("error"),
+            }
+        )
+    for name, count in active.items():
+        if name in seen or int(count) <= 0:
+            continue
+        seen.add(name)
+        stats = by_model.get(name, {})
+        requests = int(stats.get("requests", 0) or 0)
+        ok_count = int(stats.get("ok", 0) or 0)
+        models.append(
+            {
+                "name": name,
+                "available": True,
+                "active_requests": int(count),
+                "requests_5m": requests,
+                "success_rate": round((ok_count / requests) * 100.0, 2) if requests else None,
+                "last_request_at": stats.get("last_ts"),
+                "error": None,
+            }
+        )
+    models.sort(key=lambda item: item["name"].lower())
+
+    clients = [
+        {"name": name, "requests_5m": count}
+        for name, count in sorted(client_counts.items(), key=lambda item: (-item[1], item[0]))
+    ]
+    return {
+        "gateway_url": "/local/v1",
+        "ollama_url": base,
+        "active_requests": sum(int(value) for value in active.values()),
+        "active_request_details": active_details,
+        "models": models,
+        "clients": clients,
+        "connections": ollama_connections(base, own_pid=os.getpid()),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1429,6 +1577,7 @@ async def local_v1_chat_completions(
         return _openai_error(400, "Request body must be valid JSON.", "invalid_json")
     if not isinstance(body, dict):
         return _openai_error(400, "Request body must be a JSON object.", "invalid_request")
+    request_client = client_label(request)
     messages = body.get("messages")
     if not isinstance(messages, list) or not messages:
         return _openai_error(400, "Field 'messages' must be a non-empty list.", "invalid_request")
@@ -1496,10 +1645,9 @@ async def local_v1_chat_completions(
 
     base = ollama_base_url(state)
     url = f"{base}/v1/chat/completions"
-    active = getattr(state, "local_llm_active", None)
-    if isinstance(active, dict):
-        active[model["name"]] = int(active.get(model["name"], 0)) + 1
-    started = time.time()
+    active_id, started = _begin_local_request(
+        state, model["name"], request_client, stream
+    )
 
     if not stream:
         prompt_tokens = 0
@@ -1532,6 +1680,7 @@ async def local_v1_chat_completions(
                 completion_tokens=completion_tokens,
                 error=error_message,
                 error_code=None if ok else "upstream_error",
+                client=request_client,
             )
             if isinstance(data, dict):
                 return JSONResponse(status_code=resp.status_code, content=data)
@@ -1544,21 +1693,22 @@ async def local_v1_chat_completions(
             message = f"Local model '{model['name']}' timed out."
             _record_local_request(
                 state, model["name"], started=started, status=504, ok=False,
-                error=message, error_code="local_timeout",
+                error=message, error_code="local_timeout", client=request_client,
             )
             return _openai_error(504, message, "local_timeout", "server_error")
         except httpx.HTTPError:
             message = f"Local model '{model['name']}' is unreachable."
             _record_local_request(
                 state, model["name"], started=started, status=502, ok=False,
-                error=message, error_code="local_unreachable",
+                error=message, error_code="local_unreachable", client=request_client,
             )
             return _openai_error(502, message, "local_unreachable", "server_error")
         finally:
-            if isinstance(active, dict):
-                active[model["name"]] = max(0, int(active.get(model["name"], 1)) - 1)
+            _end_local_request(state, model["name"], active_id)
 
-    return await _stream_local_chat(state, url, payload, model, started, active)
+    return await _stream_local_chat(
+        state, url, payload, model, started, active_id, request_client
+    )
 
 
 async def _stream_local_chat(
@@ -1567,7 +1717,8 @@ async def _stream_local_chat(
     payload: dict[str, Any],
     model: dict[str, Any],
     started: float,
-    active: Any,
+    active_id: int,
+    client_name: str,
 ) -> Response:
     client = httpx.AsyncClient(trust_env=False, timeout=_CHAT_TIMEOUT)
     try:
@@ -1575,22 +1726,20 @@ async def _stream_local_chat(
         resp = await client.send(req, stream=True)
     except httpx.TimeoutException:
         await client.aclose()
-        if isinstance(active, dict):
-            active[model["name"]] = max(0, int(active.get(model["name"], 1)) - 1)
+        _end_local_request(state, model["name"], active_id)
         message = f"Local model '{model['name']}' timed out."
         _record_local_request(
             state, model["name"], started=started, status=504, ok=False,
-            error=message, error_code="local_timeout",
+            error=message, error_code="local_timeout", client=client_name,
         )
         return _openai_error(504, message, "local_timeout", "server_error")
     except httpx.HTTPError:
         await client.aclose()
-        if isinstance(active, dict):
-            active[model["name"]] = max(0, int(active.get(model["name"], 1)) - 1)
+        _end_local_request(state, model["name"], active_id)
         message = f"Local model '{model['name']}' is unreachable."
         _record_local_request(
             state, model["name"], started=started, status=502, ok=False,
-            error=message, error_code="local_unreachable",
+            error=message, error_code="local_unreachable", client=client_name,
         )
         return _openai_error(502, message, "local_unreachable", "server_error")
 
@@ -1599,8 +1748,7 @@ async def _stream_local_chat(
         content_type = resp.headers.get("content-type", "application/json")
         await resp.aclose()
         await client.aclose()
-        if isinstance(active, dict):
-            active[model["name"]] = max(0, int(active.get(model["name"], 1)) - 1)
+        _end_local_request(state, model["name"], active_id)
         data: Any = None
         try:
             data = json.loads(raw)
@@ -1613,7 +1761,7 @@ async def _stream_local_chat(
                 error_message = redact_text(err_obj["message"], limit=300)
         _record_local_request(
             state, model["name"], started=started, status=resp.status_code, ok=False,
-            error=error_message, error_code="upstream_error",
+            error=error_message, error_code="upstream_error", client=client_name,
         )
         if isinstance(data, dict):
             return JSONResponse(status_code=resp.status_code, content=data)
@@ -1652,8 +1800,7 @@ async def _stream_local_chat(
         finally:
             await resp.aclose()
             await client.aclose()
-            if isinstance(active, dict):
-                active[model["name"]] = max(0, int(active.get(model["name"], 1)) - 1)
+            _end_local_request(state, model["name"], active_id)
             _record_local_request(
                 state,
                 model["name"],
@@ -1664,6 +1811,7 @@ async def _stream_local_chat(
                 completion_tokens=completion_tokens,
                 error=None if done else "Local stream ended early.",
                 error_code=None if done else "stream_incomplete",
+                client=client_name,
             )
 
     return StreamingResponse(

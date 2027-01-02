@@ -15,7 +15,7 @@ from conftest import (
     ok_chat_response,
 )
 
-from backend.app.database import Database
+from backend.app.database import Database, SCHEMA_VERSION
 
 
 def _account_names_for_requests(env, count: int) -> list[str]:
@@ -203,12 +203,12 @@ def test_schema_v2_removes_single_active_index_and_allows_many_active_rows(tmp_p
 
     db = Database(db_path)
     try:
-        assert db.scalar("PRAGMA user_version") == 5
+        assert db.scalar("PRAGMA user_version") == SCHEMA_VERSION
         assert db.scalar(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_accounts_single_active'"
         ) == 0
         columns = {row["name"] for row in db.query_all("PRAGMA table_info(accounts)")}
-        assert {"proxy_enabled", "proxy_url_encrypted", "proxy_display", "proxy_mode"} <= columns
+        assert {"proxy_enabled", "proxy_url_encrypted", "proxy_display", "proxy_mode", "cooldown_until"} <= columns
         row = db.query_one(
             "SELECT proxy_enabled, proxy_url_encrypted, proxy_display FROM accounts WHERE id = 1"
         )

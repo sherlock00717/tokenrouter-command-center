@@ -1722,6 +1722,10 @@ async def v1_chat_completions(
             "Request body must be valid JSON.",
             "invalid_json",
         )
-    return await state.gateway.handle_chat(body, kind="gateway")
+    from .client_info import client_label
+
+    return await state.gateway.handle_chat(
+        body, kind="gateway", client=client_label(request)
+    )
 
 

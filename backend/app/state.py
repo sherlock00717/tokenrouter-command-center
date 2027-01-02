@@ -37,9 +37,11 @@ class AppState:
     proxy_check_task: Any = None
     # In-memory automatic proxy re-check task (never stored).
     proxy_recheck_task: Any = None
-    # In-memory local LLM launch refresh task and active request counts.
+    # In-memory local LLM launch refresh task and active request details.
     local_llm_task: Any = None
     local_llm_active: dict[str, int] = field(default_factory=dict)
+    local_llm_active_details: dict[int, dict[str, Any]] = field(default_factory=dict)
+    local_llm_seq: int = 0
     # In-memory git update job and background task (never stored).
     update_job: dict[str, Any] | None = None
     update_task: Any = None

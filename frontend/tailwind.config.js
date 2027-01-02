@@ -118,27 +118,11 @@ export default {
           from: { opacity: "0", transform: "scale(0.97)" },
           to: { opacity: "1", transform: "scale(1)" },
         },
-        "live-pulse": {
-          "0%, 100%": { opacity: "1", boxShadow: "0 0 0 0 hsl(160 84% 39% / 0.55)" },
-          "50%": { opacity: "0.85", boxShadow: "0 0 0 5px hsl(160 84% 39% / 0)" },
-        },
-        "live-ring": {
-          "0%": { transform: "scale(0.8)", opacity: "0.8" },
-          "100%": { transform: "scale(2.4)", opacity: "0" },
-        },
-        "cyan-pulse": {
-          "0%, 100%": { opacity: "1" },
-          "50%": { opacity: "0.45" },
-        },
         shimmer: {
           "100%": { transform: "translateX(100%)" },
         },
         "spin-slow": {
           to: { transform: "rotate(360deg)" },
-        },
-        "float-glow": {
-          "0%, 100%": { opacity: "0.55", transform: "translate3d(0,0,0) scale(1)" },
-          "50%": { opacity: "0.8", transform: "translate3d(0,-12px,0) scale(1.04)" },
         },
         "accordion-down": {
           from: { height: "0" },
@@ -152,9 +136,6 @@ export default {
           "0%": { transform: "translateX(-100%)" },
           "100%": { transform: "translateX(300%)" },
         },
-        "dash-flow": {
-          to: { strokeDashoffset: "-24" },
-        },
       },
       animation: {
         "fade-in": "fade-in 0.35s ease-out both",
@@ -163,16 +144,11 @@ export default {
         "slide-down": "slide-down 0.25s cubic-bezier(0.16, 1, 0.3, 1) both",
         "slide-in-right": "slide-in-right 0.35s cubic-bezier(0.16, 1, 0.3, 1) both",
         "scale-in": "scale-in 0.2s cubic-bezier(0.16, 1, 0.3, 1) both",
-        "live-pulse": "live-pulse 2.2s ease-in-out infinite",
-        "live-ring": "live-ring 1.8s cubic-bezier(0.2, 0.6, 0.4, 1) infinite",
-        "cyan-pulse": "cyan-pulse 1.6s ease-in-out infinite",
         shimmer: "shimmer 1.8s infinite",
         "spin-slow": "spin-slow 14s linear infinite",
-        "float-glow": "float-glow 9s ease-in-out infinite",
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
         "progress-indeterminate": "progress-indeterminate 1.4s ease-in-out infinite",
-        "dash-flow": "dash-flow 1.2s linear infinite",
       },
     },
   },

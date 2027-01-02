@@ -57,7 +57,9 @@ export const NAV_SECTIONS: NavSection[] = [
   },
   {
     label: "Integrations",
-    items: [{ to: "/hermes", label: "Hermes", icon: Bot, description: "Local gateway connection" }],
+    items: [
+      { to: "/hermes", label: "Hermes", icon: Bot, description: "Local gateway connection" },
+    ],
   },
   {
     label: "System",

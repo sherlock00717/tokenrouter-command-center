@@ -1,7 +1,10 @@
 """Monitoring endpoint: configured/published/observed limits, history, cooldowns."""
 from __future__ import annotations
 
+import asyncio
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -746,3 +749,269 @@ def test_monitoring_reported_headers_cooldown_and_clear(env):
     tr = {p["provider"]: p for p in data["providers"]}["TokenRouter"]
     assert tr["status"] == "available"
     assert tr["cooldown_remaining_seconds"] <= 0
+
+def test_monitoring_active_request_details_while_active_and_after_finish(env):
+    acct = env.add_active_account(
+        "Active Detail",
+        provider="TokenRouter",
+        base_url=UPSTREAM_BASE,
+        model=UPSTREAM_MODEL,
+        api_key=UPSTREAM_KEY,
+    )
+    release = threading.Event()
+
+    async def blocking_handler(rec):
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+        return ok_chat_response(content="finished")
+
+    env.transport.handler = blocking_handler
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(env.chat, env.chat_body(stream=False))
+        env.wait_until(
+            lambda: env.transport.active_concurrent == 1,
+            timeout=2.0,
+            message="request never became active upstream",
+        )
+
+        rows = env.request_rows("finished_at IS NULL", order="id")
+        assert len(rows) == 1
+        row = rows[0]
+
+        data = _monitoring(env)
+        details = data["active_request_details"]
+        assert len(details) == 1
+        detail = details[0]
+        assert detail["request_id"] == row["id"]
+        assert detail["account_id"] == acct["id"]
+        assert detail["account_name"] == "Active Detail"
+        assert detail["provider"] == "TokenRouter"
+        assert detail["model"] == GATEWAY_MODEL
+        assert detail["upstream_model"] == UPSTREAM_MODEL
+        assert detail["kind"] == "gateway"
+        assert detail["stream"] is False
+        assert detail["started_at"] == pytest.approx(row["ts"], abs=0.01)
+        assert detail["elapsed_ms"] >= 0
+
+        acct_row = {acc["id"]: acc for acc in data["accounts"]}[acct["id"]]
+        assert acct_row["active_requests"] == 1
+
+        snapshot = env.state.gateway.status_snapshot()
+        snap_details = snapshot["active_request_details"]
+        assert len(snap_details) == 1
+        assert snap_details[0]["request_id"] == row["id"]
+        assert snap_details[0]["account_id"] == acct["id"]
+        assert snapshot["active_by_account"] == {str(acct["id"]): 1}
+
+        release.set()
+        response = future.result(timeout=5)
+
+    assert response.status_code == 200, response.text
+    env.wait_until(
+        lambda: env.pending_requests() == 0,
+        timeout=2.0,
+        message="request did not finish",
+    )
+
+    finished = _monitoring(env)
+    assert finished["active_request_details"] == []
+    acct_row = {acc["id"]: acc for acc in finished["accounts"]}[acct["id"]]
+    assert acct_row["active_requests"] == 0
+
+    snapshot = env.state.gateway.status_snapshot()
+    assert snapshot["active_request_details"] == []
+    assert snapshot["active_requests"] == 0
+    assert snapshot["active_by_account"] == {}
+
+def test_monitoring_queued_request_details_and_account_health(env_factory):
+    with env_factory(
+        settings={
+            "gateway_concurrency": 1,
+            "queue_timeout_seconds": 2.0,
+            "gateway_rpm_limit": 1000,
+        }
+    ) as env:
+        acct = env.add_active_account(
+            "Queued Detail",
+            provider="TokenRouter",
+            base_url=UPSTREAM_BASE,
+            model=UPSTREAM_MODEL,
+            api_key=UPSTREAM_KEY,
+        )
+        release = threading.Event()
+
+        async def blocking_handler(rec):
+            while not release.is_set():
+                await asyncio.sleep(0.01)
+            return ok_chat_response(content="finished")
+
+        env.transport.handler = blocking_handler
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first_future = pool.submit(env.chat, env.chat_body(stream=False))
+            env.wait_until(
+                lambda: env.transport.active_concurrent == 1,
+                timeout=2.0,
+                message="first request never reached upstream",
+            )
+            second_future = pool.submit(env.chat, env.chat_body(stream=False))
+            env.wait_until(
+                lambda: len(env.state.gateway.status_snapshot().get("queued_request_details", [])) == 1,
+                timeout=2.0,
+                message="second request never appeared as queued",
+            )
+
+            data = _monitoring(env)
+            queued = data["queued_request_details"]
+            assert len(queued) == 1
+            assert queued[0]["account_id"] == acct["id"]
+            assert queued[0]["account_name"] == "Queued Detail"
+            assert queued[0]["model"] == GATEWAY_MODEL
+            assert "concurrency limit 1 reached" in queued[0]["reason"]
+            assert queued[0]["waited_ms"] >= 0
+
+            active = data["active_request_details"]
+            assert len(active) == 1
+            assert active[0]["attempts"] == 1
+            assert data["accounts"][0]["health"]["window_seconds"] == 300
+
+            release.set()
+            first = first_future.result(timeout=5)
+            second = second_future.result(timeout=5)
+
+        assert first.status_code == 200, first.text
+        assert second.status_code == 200, second.text
+        env.wait_until(
+            lambda: env.pending_requests() == 0,
+            timeout=2.0,
+            message="queued request did not finish",
+        )
+        finished = _monitoring(env)
+        assert finished["queued_request_details"] == []
+        acct_row = {acc["id"]: acc for acc in finished["accounts"]}[acct["id"]]
+        health = acct_row["health"]
+        assert health["requests"] >= 2
+        assert health["successful_requests"] >= 2
+        assert health["success_rate"] == 100.0
+        assert health["slow_latency_ms"] is not None
+
+
+def test_monitoring_client_label_and_local_llm_details(env):
+    acct = env.add_active_account(
+        "Client Label",
+        provider="TokenRouter",
+        base_url=UPSTREAM_BASE,
+        model=UPSTREAM_MODEL,
+        api_key=UPSTREAM_KEY,
+    )
+    env.transport.handler = lambda rec: ok_chat_response(content="ok")
+    headers = dict(env.gateway_headers)
+    headers["x-client-name"] = "Hermes"
+    resp = env.client.post(
+        "/v1/chat/completions",
+        json=env.chat_body(stream=False),
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+
+    history = env.client.get("/api/history", headers=env.gateway_headers).json()
+    assert history["items"][0]["client"] == "Hermes"
+
+    env.db.execute(
+        "INSERT OR REPLACE INTO local_llm_models(name, capabilities, efforts, available) "
+        "VALUES('llama3.2:latest', '[]', '[\"off\"]', 1)"
+    )
+    now = time.time()
+    env.state.local_llm_active["llama3.2:latest"] = 1
+    env.state.local_llm_active_details[7] = {
+        "id": 7,
+        "model": "llama3.2:latest",
+        "client": "Hermes local",
+        "stream": False,
+        "started_at": now - 0.5,
+    }
+    try:
+        data = _monitoring(env)
+        local = data["local_llm"]
+        assert local["gateway_url"] == "/local/v1"
+        assert local["active_requests"] == 1
+        assert local["active_request_details"][0]["id"] == 7
+        assert local["active_request_details"][0]["client"] == "Hermes local"
+        model = {item["name"]: item for item in local["models"]}["llama3.2:latest"]
+        assert model["active_requests"] == 1
+        assert "connections" in local
+        assert "via_token_router" in local["connections"]
+    finally:
+        env.state.local_llm_active.pop("llama3.2:latest", None)
+        env.state.local_llm_active_details.pop(7, None)
+
+
+def test_monitoring_active_request_snapshot_stays_consistent_under_concurrency(env):
+    acct_a = env.add_active_account("Concurrent A")
+    acct_b = env.add_active_account("Concurrent B")
+    active_ids = {acct_a["id"], acct_b["id"]}
+
+    async def slow_handler(rec):
+        await asyncio.sleep(0.03)
+        return ok_chat_response(content=f"ok-{rec.number}")
+
+    env.transport.handler = slow_handler
+
+    request_count = 24
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [
+            pool.submit(env.chat, env.chat_body(stream=False))
+            for _ in range(request_count)
+        ]
+        env.wait_until(
+            lambda: env.transport.active_concurrent >= 1,
+            timeout=2.0,
+            message="no concurrent request became active",
+        )
+        polls = 0
+        peak = 0
+        while not all(future.done() for future in futures):
+            data = _monitoring(env)
+            details = data["active_request_details"]
+            counts = {
+                acc["id"]: acc["active_requests"]
+                for acc in data["accounts"]
+                if acc["id"] in active_ids
+            }
+            ids = [detail["request_id"] for detail in details]
+            assert len(ids) == len(set(ids))
+            assert sum(counts.values()) == len(details)
+            assert all(detail["account_id"] in active_ids for detail in details)
+            for account_id in active_ids:
+                detail_count = sum(
+                    1 for detail in details if detail["account_id"] == account_id
+                )
+                assert detail_count == counts[account_id]
+
+            snapshot = env.state.gateway.status_snapshot()
+            snap_details = snapshot["active_request_details"]
+            assert snapshot["active_requests"] == len(snap_details)
+            assert sum(snapshot["active_by_account"].values()) == snapshot["active_requests"]
+            assert len({detail["request_id"] for detail in snap_details}) == len(snap_details)
+
+            peak = max(peak, len(details))
+            polls += 1
+            time.sleep(0.002)
+        responses = [future.result(timeout=5) for future in futures]
+
+    assert all(resp.status_code == 200 for resp in responses)
+    env.wait_until(
+        lambda: env.pending_requests() == 0,
+        timeout=2.0,
+        message="requests did not finish",
+    )
+    finished = _monitoring(env)
+    assert finished["active_request_details"] == []
+    assert all(
+        acc["active_requests"] == 0
+        for acc in finished["accounts"]
+        if acc["id"] in active_ids
+    )
+    assert polls > 0
+    assert peak > 0

@@ -24,6 +24,7 @@ TokenRouter Command Center runs on your computer, binds to `127.0.0.1:4000`, and
 
 - **One local OpenAI-compatible endpoint.** Use `/v1/models` and `/v1/chat/completions` with any OpenAI-compatible client, Hermes, or the bundled helpers.
 - **Multi-account round-robin routing.** Add many upstream provider accounts. Enabled active accounts take turns in order. One request never switches account in the middle.
+- **Bad accounts recover automatically.** Accounts with a recorded error or rate limit are skipped during their cooldown, then retried when the cooldown ends.
 - **Automatic rate-limit recovery.** On HTTP 429, the request waits for the provider cooldown and retries in place inside the same request. No user action is needed. 503 responses use exponential backoff. Cooldowns are per account when a provider has several active accounts.
 - **Admission control and hard stops.** Set RPM, TPM, concurrency, queue timeout, per-account RPM/TPM, and daily/monthly token stops. Over-limit accounts are skipped.
 - **Live dashboard.** Requests, success rate, tokens, latency, request charts, provider status, and cooldowns refresh over Server-Sent Events every 2 seconds.

@@ -165,6 +165,9 @@ def get_account(state: Any, account_id: int, with_usage: bool = True) -> dict[st
 # Rolling window helpers
 # ---------------------------------------------------------------------------
 
+HEALTH_WINDOW_SECONDS = 300.0
+
+
 def _rolling_max_count(timestamps: list[float], window: float = RATE_WINDOW_SECONDS) -> int:
     """Maximum number of event timestamps inside any open-left 60s window."""
     ts = sorted(float(t) for t in timestamps if t is not None)
@@ -233,18 +236,7 @@ def _gateway_counts(state: Any) -> tuple[int, int]:
     return max(0, _to_int(active)), max(0, _to_int(queued))
 
 
-def _gateway_active_by_account(state: Any) -> dict[int, int]:
-    gateway = getattr(state, "gateway", None)
-    if gateway is None:
-        return {}
-    raw = getattr(gateway, "active_by_account", None)
-    if raw is None:
-        try:
-            snapshot = gateway.status_snapshot()
-            if isinstance(snapshot, dict):
-                raw = snapshot.get("active_by_account")
-        except Exception:
-            raw = None
+def _normalize_active_by_account(raw: Any) -> dict[int, int]:
     result: dict[int, int] = {}
     if isinstance(raw, dict):
         for key, value in raw.items():
@@ -252,6 +244,110 @@ def _gateway_active_by_account(state: Any) -> dict[int, int]:
             if count > 0:
                 result[_to_int(key)] = count
     return result
+
+
+def _normalize_active_request_details(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    details: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        request_id = item.get("request_id")
+        if request_id is None:
+            continue
+        account_raw = item.get("account_id")
+        account_id = None if account_raw is None else _to_int(account_raw)
+        details.append(
+            {
+                "request_id": _to_int(request_id),
+                "account_id": account_id,
+                "account_name": str(item.get("account_name") or ""),
+                "provider": str(item.get("provider") or ""),
+                "model": str(item.get("model") or ""),
+                "upstream_model": str(item.get("upstream_model") or ""),
+                "kind": str(item.get("kind") or "gateway"),
+                "stream": bool(item.get("stream")),
+                "client": str(item.get("client") or ""),
+                "started_at": _to_float(item.get("started_at")),
+                "elapsed_ms": max(0.0, _to_float(item.get("elapsed_ms"))),
+                "attempts": max(1, _to_int(item.get("attempts"))),
+            }
+        )
+    details.sort(key=lambda detail: detail["started_at"])
+    return details
+
+
+def _normalize_queued_request_details(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    details: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        request_id = item.get("request_id")
+        if request_id is None:
+            continue
+        account_raw = item.get("account_id")
+        account_id = None if account_raw is None else _to_int(account_raw)
+        details.append(
+            {
+                "request_id": _to_int(request_id),
+                "account_id": account_id,
+                "account_name": str(item.get("account_name") or ""),
+                "provider": str(item.get("provider") or ""),
+                "model": str(item.get("model") or ""),
+                "upstream_model": str(item.get("upstream_model") or ""),
+                "kind": str(item.get("kind") or "gateway"),
+                "stream": bool(item.get("stream")),
+                "client": str(item.get("client") or ""),
+                "started_at": _to_float(item.get("started_at")),
+                "queued_at": _to_float(item.get("queued_at")),
+                "waited_ms": max(0.0, _to_float(item.get("waited_ms"))),
+                "reason": str(item.get("reason") or "waiting for capacity"),
+            }
+        )
+    details.sort(key=lambda detail: detail["queued_at"])
+    return details
+
+
+def _gateway_monitoring_snapshot(
+    state: Any,
+) -> tuple[dict[int, int], list[dict[str, Any]], list[dict[str, Any]], dict[str, float]]:
+    gateway = getattr(state, "gateway", None)
+    if gateway is None:
+        return {}, [], [], {}
+    snapshot: dict[str, Any] | None = None
+    snapshot_getter = getattr(gateway, "status_snapshot", None)
+    if callable(snapshot_getter):
+        try:
+            value = snapshot_getter()
+            if isinstance(value, dict):
+                snapshot = value
+        except Exception:
+            snapshot = None
+    if snapshot is not None:
+        raw_by_account = snapshot.get("active_by_account")
+        raw_details = snapshot.get("active_request_details")
+        raw_queued_details = snapshot.get("queued_request_details")
+        raw_cooldowns = snapshot.get("cooldowns")
+    else:
+        raw_by_account = getattr(gateway, "active_by_account", None)
+        raw_details = getattr(gateway, "active_request_details", None)
+        raw_queued_details = getattr(gateway, "queued_request_details", None)
+        raw_cooldowns = None
+    cooldowns: dict[str, float] = {}
+    if isinstance(raw_cooldowns, dict):
+        for key, value in raw_cooldowns.items():
+            remaining = _to_float(value)
+            if remaining > 0:
+                cooldowns[str(key)] = remaining
+    return (
+        _normalize_active_by_account(raw_by_account),
+        _normalize_active_request_details(raw_details),
+        _normalize_queued_request_details(raw_queued_details),
+        cooldowns,
+    )
 
 
 def _estimated_uptime_pct(db: Database, now: float) -> float:
@@ -557,7 +653,7 @@ def _monitoring_account(
 
     token_rows = db.query_all(
         """
-        SELECT finished_at, input_tokens, output_tokens
+        SELECT finished_at, input_tokens, output_tokens, ok, duration_ms
         FROM requests
         WHERE account_id = ? AND status > 0 AND finished_at IS NOT NULL
         ORDER BY finished_at
@@ -578,6 +674,48 @@ def _monitoring_account(
             for r in token_rows
         ]
     )
+
+    health_rows = [
+        r for r in token_rows if _to_float(r.get("finished_at")) > now - HEALTH_WINDOW_SECONDS
+    ]
+    health_requests = len(health_rows)
+    health_success = sum(1 for r in health_rows if bool(r.get("ok")))
+    health_failed = health_requests - health_success
+    health_tokens = sum(
+        _to_int(r.get("input_tokens")) + _to_int(r.get("output_tokens")) for r in health_rows
+    )
+    health_durations = sorted(
+        _to_float(r.get("duration_ms"))
+        for r in health_rows
+        if r.get("duration_ms") is not None and _to_float(r.get("duration_ms")) >= 0
+    )
+    health_avg_latency = (
+        sum(health_durations) / len(health_durations) if health_durations else None
+    )
+    health_slow_latency = (
+        health_durations[min(len(health_durations) - 1, math.ceil(len(health_durations) * 0.95) - 1)]
+        if health_durations
+        else None
+    )
+    health_success_rate = (
+        round((health_success / health_requests) * 100.0, 2) if health_requests else None
+    )
+    health_error_rate = (
+        round((health_failed / health_requests) * 100.0, 2) if health_requests else None
+    )
+    health = {
+        "window_seconds": int(HEALTH_WINDOW_SECONDS),
+        "requests": health_requests,
+        "successful_requests": health_success,
+        "failed_requests": health_failed,
+        "tokens": health_tokens,
+        "requests_per_minute": round(health_requests * 60.0 / HEALTH_WINDOW_SECONDS, 2),
+        "tokens_per_minute": round(health_tokens * 60.0 / HEALTH_WINDOW_SECONDS, 2),
+        "success_rate": health_success_rate,
+        "error_rate": health_error_rate,
+        "avg_latency_ms": round(health_avg_latency, 3) if health_avg_latency is not None else None,
+        "slow_latency_ms": round(health_slow_latency, 3) if health_slow_latency is not None else None,
+    }
 
     day_start = utc_day_start(now)
     month_start = utc_month_start(now)
@@ -642,6 +780,7 @@ def _monitoring_account(
         "last_error_at": row.get("last_error_at"),
         "last_status": row.get("last_status"),
         "last_latency_ms": row.get("last_latency_ms"),
+        "health": health,
         "configured": {
             "rpm": row.get("quota_rpm"),
             "tpm": row.get("quota_tpm"),
@@ -864,14 +1003,15 @@ def build_monitoring(state: Any) -> dict[str, Any]:
             )
         )
 
-    active_by_account = _gateway_active_by_account(state)
-    cooldowns_now: dict[str, float] = {}
-    gateway = getattr(state, "gateway", None)
-    if gateway is not None:
-        try:
-            cooldowns_now = dict(gateway.status_snapshot().get("cooldowns") or {})
-        except Exception:
-            cooldowns_now = {}
+    (
+        active_by_account,
+        active_request_details,
+        queued_request_details,
+        cooldowns_now,
+    ) = _gateway_monitoring_snapshot(state)
+    from .local_llm import local_llm_monitoring
+
+    local_llm = local_llm_monitoring(state, now)
     accounts = [
         _monitoring_account(db, row, now, ps_by_provider, active_by_account, cooldowns_now)
         for row in account_rows
@@ -894,6 +1034,9 @@ def build_monitoring(state: Any) -> dict[str, Any]:
         },
         "providers": providers,
         "accounts": accounts,
+        "active_request_details": active_request_details,
+        "queued_request_details": queued_request_details,
+        "local_llm": local_llm,
         "health_checks": _health_check_info(db, settings),
     }
 
@@ -984,6 +1127,7 @@ def _history_item(row: dict[str, Any]) -> dict[str, Any]:
         "account_id": account_id,
         "account_identifier": f"acct-{account_id}" if account_id is not None else "deleted",
         "account_name": row.get("account_name"),
+        "client": row.get("client") or "",
         "duration_ms": _to_float(row.get("duration_ms")),
         "status": _to_int(row.get("status")),
         "success": bool(row.get("ok")),

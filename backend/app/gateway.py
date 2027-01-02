@@ -2,7 +2,9 @@
 
 Enabled active accounts share traffic in round-robin order. One request stays
 on its selected account for all retries; the engine never switches accounts
-mid-request and never persists prompts, responses, or secrets.
+mid-request. Accounts with a recorded error or rate limit are skipped during
+selection until they recover. The engine never persists prompts, responses,
+or secrets.
 """
 from __future__ import annotations
 
@@ -112,6 +114,7 @@ class _RequestContext:
     base_url: str
     stream: bool
     body: dict[str, Any]
+    client: str = ""
     active: bool = False
     attempts: int = 0
     pending_attempt_id: int | None = None
@@ -218,6 +221,9 @@ class GatewayEngine:
         self._active = 0
         self._queued = 0
         self._active_by_account: dict[int, int] = {}
+        self._active_contexts: dict[int, _RequestContext] = {}
+        self._queued_contexts: dict[int, tuple[_RequestContext, str, float]] = {}
+        self._active_lock = threading.Lock()
         self._stopping = False
         self._started = False
         self._global_starts: deque[float] = deque()
@@ -280,7 +286,8 @@ class GatewayEngine:
 
     @property
     def active_requests(self) -> int:
-        return self._active
+        with self._active_lock:
+            return self._active
 
     @property
     def queued_requests(self) -> int:
@@ -288,10 +295,83 @@ class GatewayEngine:
 
     @property
     def active_by_account(self) -> dict[int, int]:
-        return dict(self._active_by_account)
+        with self._active_lock:
+            return dict(self._active_by_account)
+
+    @staticmethod
+    def _format_active_request_details(
+        contexts: list[_RequestContext], now: float
+    ) -> list[dict[str, Any]]:
+        details: list[dict[str, Any]] = []
+        for ctx in contexts:
+            details.append(
+                {
+                    "request_id": int(ctx.request_id),
+                    "account_id": int(ctx.account_id) if ctx.account_id is not None else None,
+                    "account_name": ctx.account_name,
+                    "provider": ctx.provider,
+                    "model": ctx.model,
+                    "upstream_model": ctx.upstream_model,
+                    "kind": ctx.kind,
+                    "stream": bool(ctx.stream),
+                    "client": ctx.client,
+                    "started_at": round(float(ctx.ts), 3),
+                    "elapsed_ms": round(max(0.0, (now - ctx.ts) * 1000.0), 3),
+                    "attempts": max(1, int(ctx.attempts)),
+                }
+            )
+        details.sort(key=lambda item: item["started_at"])
+        return details
+
+    @staticmethod
+    def _format_queued_request_details(
+        entries: list[tuple[_RequestContext, str, float]], now: float
+    ) -> list[dict[str, Any]]:
+        details: list[dict[str, Any]] = []
+        for ctx, reason, queued_at in entries:
+            details.append(
+                {
+                    "request_id": int(ctx.request_id),
+                    "account_id": int(ctx.account_id) if ctx.account_id is not None else None,
+                    "account_name": ctx.account_name,
+                    "provider": ctx.provider,
+                    "model": ctx.model,
+                    "upstream_model": ctx.upstream_model,
+                    "kind": ctx.kind,
+                    "stream": bool(ctx.stream),
+                    "client": ctx.client,
+                    "started_at": round(float(ctx.ts), 3),
+                    "queued_at": round(float(queued_at), 3),
+                    "waited_ms": round(max(0.0, (now - queued_at) * 1000.0), 3),
+                    "reason": reason,
+                }
+            )
+        details.sort(key=lambda item: item["queued_at"])
+        return details
+
+    @property
+    def active_request_details(self) -> list[dict[str, Any]]:
+        with self._active_lock:
+            contexts = list(self._active_contexts.values())
+        return self._format_active_request_details(contexts, time.time())
+
+    @property
+    def queued_request_details(self) -> list[dict[str, Any]]:
+        with self._active_lock:
+            entries = list(self._queued_contexts.values())
+        return self._format_queued_request_details(entries, time.time())
 
     def status_snapshot(self) -> dict[str, Any]:
         now = time.time()
+        with self._active_lock:
+            active_requests = self._active
+            active_by_account = {
+                str(aid): count for aid, count in self._active_by_account.items() if count > 0
+            }
+            contexts = list(self._active_contexts.values())
+            queued_entries = list(self._queued_contexts.values())
+        active_request_details = self._format_active_request_details(contexts, now)
+        queued_request_details = self._format_queued_request_details(queued_entries, now)
         cooldowns: dict[str, float] = {}
         for provider, (until, _status, _reason) in list(self._cooldowns.items()):
             remaining = until - now
@@ -300,11 +380,11 @@ class GatewayEngine:
             else:
                 self._cooldowns.pop(provider, None)
         return {
-            "active_requests": self._active,
+            "active_requests": active_requests,
             "queued_requests": self._queued,
-            "active_by_account": {
-                str(aid): count for aid, count in self._active_by_account.items() if count > 0
-            },
+            "active_by_account": active_by_account,
+            "active_request_details": active_request_details,
+            "queued_request_details": queued_request_details,
             "cooldowns": cooldowns,
         }
 
@@ -314,12 +394,17 @@ class GatewayEngine:
             self.state.db.execute(
                 "UPDATE provider_state SET cooldown_until = 0, cooldown_reason = NULL"
             )
+            self.state.db.execute("UPDATE accounts SET cooldown_until = 0 WHERE cooldown_until > 0")
         else:
             prefix = f"{provider} (account "
             for key in [k for k in self._cooldowns if k == provider or k.startswith(prefix)]:
                 self._cooldowns.pop(key, None)
             self.state.db.execute(
                 "UPDATE provider_state SET cooldown_until = 0, cooldown_reason = NULL WHERE provider = ?",
+                (provider,),
+            )
+            self.state.db.execute(
+                "UPDATE accounts SET cooldown_until = 0 WHERE provider = ? AND cooldown_until > 0",
                 (provider,),
             )
         async with self._cond:
@@ -506,12 +591,23 @@ class GatewayEngine:
                 return False
         return True
 
+    @staticmethod
+    def _account_cooldown_active(account: dict[str, Any], now: float) -> bool:
+        status = str(account.get("connection_status") or "unknown")
+        if status not in ("error", "rate_limited"):
+            return False
+        until = float(account.get("cooldown_until") or 0.0)
+        return until > now
+
     def _select_account(self, model: str | None = None) -> tuple[dict[str, Any] | None, str | None]:
         """Pick the next enabled active account (round-robin).
 
-        Accounts over a daily or monthly hard stop are skipped. If every active
-        account is over a hard stop, one is returned so the normal quota check
-        can report the clear limit error. One request never changes account.
+        Accounts over a daily or monthly hard stop are skipped. Accounts with
+        a recorded error or rate limit are skipped while their account cooldown
+        is active. After the cooldown ends they rejoin the rotation so the next
+        request retries the connection. If every active account is over a hard
+        stop or in cooldown, one is returned so the normal checks can report
+        the clear limit or cooldown error.
         """
         accounts = self._active_accounts()
         if not accounts:
@@ -546,6 +642,8 @@ class GatewayEngine:
                     continue
                 if fallback is None:
                     fallback = account
+                if self._account_cooldown_active(account, now):
+                    continue
                 scope = self._cooldown_scope(str(account["provider"]), int(account["id"]))
                 if self._cooldown_active(scope) is None:
                     chosen = account
@@ -570,12 +668,18 @@ class GatewayEngine:
         )
 
     def _insert_pending_request(
-        self, ts: float, kind: str, model: str, upstream_model: str, account: dict[str, Any]
+        self,
+        ts: float,
+        kind: str,
+        model: str,
+        upstream_model: str,
+        account: dict[str, Any],
+        client: str = "",
     ) -> int:
         cur = self.state.db.execute(
             "INSERT INTO requests(ts, kind, model, upstream_model, provider, account_id, account_name, "
-            "duration_ms, status, ok, input_tokens, output_tokens, attempts, client_disconnected) "
-            "VALUES(?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 0)",
+            "client, duration_ms, status, ok, input_tokens, output_tokens, attempts, client_disconnected) "
+            "VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 0)",
             (
                 ts,
                 kind,
@@ -584,6 +688,7 @@ class GatewayEngine:
                 str(account["provider"]),
                 int(account["id"]),
                 str(account["name"]),
+                str(client or ""),
             ),
         )
         return int(cur.lastrowid)
@@ -740,8 +845,8 @@ class GatewayEngine:
             return
         now = time.time()
         self.state.db.execute(
-            "UPDATE accounts SET connection_status = 'connected', last_success_at = ?, "
-            "last_status = ?, last_latency_ms = ?, updated_at = ? WHERE id = ?",
+            "UPDATE accounts SET connection_status = 'connected', cooldown_until = 0, "
+            "last_success_at = ?, last_status = ?, last_latency_ms = ?, updated_at = ? WHERE id = ?",
             (now, int(status), float(latency_ms), now, int(account_id)),
         )
 
@@ -753,6 +858,7 @@ class GatewayEngine:
         error: str,
         latency_ms: float,
         rate_limited: bool,
+        cooldown_until: float,
     ) -> None:
         if account_id is None:
             return
@@ -760,9 +866,9 @@ class GatewayEngine:
         clean = redact_text(error, limit=MAX_ERROR_MESSAGE_CHARS)
         conn = "rate_limited" if rate_limited else "error"
         self.state.db.execute(
-            "UPDATE accounts SET connection_status = ?, last_status = ?, last_error = ?, "
-            "last_error_at = ?, last_latency_ms = ?, updated_at = ? WHERE id = ?",
-            (conn, int(status), clean, now, float(latency_ms), now, int(account_id)),
+            "UPDATE accounts SET connection_status = ?, cooldown_until = ?, last_status = ?, "
+            "last_error = ?, last_error_at = ?, last_latency_ms = ?, updated_at = ? WHERE id = ?",
+            (conn, float(cooldown_until), int(status), clean, now, float(latency_ms), now, int(account_id)),
         )
 
     def _record_provider_success(
@@ -801,6 +907,7 @@ class GatewayEngine:
         headers: dict[str, str] | None = None,
         rate_limited: bool = False,
         touch_account: bool = True,
+        cooldown_until: float | None = None,
     ) -> None:
         now = time.time()
         clean = redact_text(error, limit=MAX_ERROR_MESSAGE_CHARS)
@@ -816,12 +923,22 @@ class GatewayEngine:
             self._increment_health_failures(ctx.provider)
         self._update_provider(ctx.provider, fields)
         if touch_account:
+            retry_until = cooldown_until
+            if retry_until is None:
+                try:
+                    base_cooldown = float(
+                        self.state.settings.get_all().get("provider_cooldown_seconds", 30.0)
+                    )
+                except Exception:
+                    base_cooldown = 30.0
+                retry_until = now + max(1.0, base_cooldown)
             self._update_account_failure(
                 ctx.account_id,
                 status=int(status),
                 error=clean,
                 latency_ms=latency_ms,
                 rate_limited=rate_limited,
+                cooldown_until=retry_until,
             )
 
     @staticmethod
@@ -888,6 +1005,25 @@ class GatewayEngine:
         return self._fail_local(
             ctx, status=status if status in (429, 503) else 429, code="provider_cooldown",
             message=message, retry_after=float(max(1, secs)),
+        )
+
+    def _check_account_cooldown(self, ctx: _RequestContext) -> _Outcome | None:
+        now = time.time()
+        if not self._account_cooldown_active(ctx.account, now):
+            return None
+        until = float(ctx.account.get("cooldown_until") or 0.0)
+        secs = int(math.ceil(max(0.0, until - now)))
+        message = (
+            f"Account '{ctx.account_name}' on provider {ctx.provider} is cooling down for "
+            f"{secs}s after a connection error. It will retry the connection after cooldown; "
+            "not retrying on another account."
+        )
+        return self._fail_local(
+            ctx,
+            status=429,
+            code="provider_cooldown",
+            message=message,
+            retry_after=float(max(1, secs)),
         )
 
     # ------------------------------------------------------------------
@@ -1054,14 +1190,22 @@ class GatewayEngine:
                     )
                     if reason is None:
                         if include_concurrency:
-                            self._active += 1
-                            ctx.active = True
-                            if ctx.account_id is not None:
-                                aid = int(ctx.account_id)
-                                self._active_by_account[aid] = self._active_by_account.get(aid, 0) + 1
+                            with self._active_lock:
+                                self._active += 1
+                                ctx.active = True
+                                if ctx.account_id is not None:
+                                    aid = int(ctx.account_id)
+                                    self._active_by_account[aid] = self._active_by_account.get(aid, 0) + 1
+                                self._active_contexts[ctx.request_id] = ctx
+                                self._queued_contexts.pop(ctx.request_id, None)
                         self._record_start_locked(ctx, now)
                         return
                     last_reason = reason
+                    if include_concurrency:
+                        with self._active_lock:
+                            existing = self._queued_contexts.get(ctx.request_id)
+                            queued_at = existing[2] if existing is not None else now
+                            self._queued_contexts[ctx.request_id] = (ctx, reason, queued_at)
                     remaining = deadline - now
                     if remaining <= 0:
                         raise _QueueTimeout(reason)
@@ -1075,20 +1219,25 @@ class GatewayEngine:
                         pass
             finally:
                 self._queued = max(0, self._queued - 1)
+                if include_concurrency:
+                    with self._active_lock:
+                        self._queued_contexts.pop(ctx.request_id, None)
 
     async def _release_active(self, ctx: _RequestContext) -> None:
         if not ctx.active:
             return
         ctx.active = False
         async with self._cond:
-            self._active = max(0, self._active - 1)
-            if ctx.account_id is not None:
-                aid = int(ctx.account_id)
-                remaining = self._active_by_account.get(aid, 0) - 1
-                if remaining > 0:
-                    self._active_by_account[aid] = remaining
-                else:
-                    self._active_by_account.pop(aid, None)
+            with self._active_lock:
+                self._active = max(0, self._active - 1)
+                if ctx.account_id is not None:
+                    aid = int(ctx.account_id)
+                    remaining = self._active_by_account.get(aid, 0) - 1
+                    if remaining > 0:
+                        self._active_by_account[aid] = remaining
+                    else:
+                        self._active_by_account.pop(aid, None)
+                self._active_contexts.pop(ctx.request_id, None)
             self._cond.notify_all()
 
     async def _wake_waiters(self) -> None:
@@ -1640,6 +1789,9 @@ class GatewayEngine:
             cooldown_outcome = self._check_cooldown(ctx)
             if cooldown_outcome is not None:
                 return cooldown_outcome
+            account_cooldown_outcome = self._check_account_cooldown(ctx)
+            if account_cooldown_outcome is not None:
+                return account_cooldown_outcome
             try:
                 await self._admit(ctx, queue_deadline, include_concurrency=True)
             except _QueueTimeout as exc:
@@ -2079,6 +2231,7 @@ class GatewayEngine:
                         headers=header_arg,
                         rate_limited=True,
                         touch_account=True,
+                        cooldown_until=until,
                     )
                     self._finalize_request(
                         ctx,
@@ -2402,7 +2555,9 @@ class GatewayEngine:
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
-    async def handle_chat(self, body: Any, kind: str = "gateway") -> Response:
+    async def handle_chat(
+        self, body: Any, kind: str = "gateway", client: str = ""
+    ) -> Response:
         try:
             model, stream = self._validate_chat_body(body)
         except _ValidationError as exc:
@@ -2422,7 +2577,9 @@ class GatewayEngine:
         assert upstream_model is not None
 
         now = time.time()
-        request_id = self._insert_pending_request(now, kind, model, upstream_model, account)
+        request_id = self._insert_pending_request(
+            now, kind, model, upstream_model, account, client=client
+        )
         body_copy = dict(body)
         ctx = _RequestContext(
             request_id=request_id,
@@ -2437,6 +2594,7 @@ class GatewayEngine:
             base_url=str(account["base_url"]),
             stream=stream,
             body=body_copy,
+            client=client,
         )
         outcome = await self._execute_request(ctx, body_copy)
         if outcome.stream_response is not None and outcome.ok:
@@ -2540,7 +2698,9 @@ class GatewayEngine:
         body_copy["stream"] = False
         body_copy.pop("stream_options", None)
         now = time.time()
-        request_id = self._insert_pending_request(now, kind, model, upstream_model, account)
+        request_id = self._insert_pending_request(
+            now, kind, model, upstream_model, account, client=kind
+        )
         ctx = _RequestContext(
             request_id=request_id,
             ts=now,
@@ -2554,6 +2714,7 @@ class GatewayEngine:
             base_url=str(account["base_url"]),
             stream=False,
             body=body_copy,
+            client=kind,
         )
         outcome = await self._execute_request(ctx, body_copy)
         return outcome.to_dict()

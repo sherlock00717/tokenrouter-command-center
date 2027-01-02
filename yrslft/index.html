@@ -2,12 +2,43 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Highlights</title>
+<title>Live account flow mock</title>
+<style>
+body { background:#0a0a0a; color:#fff; font-family:sans-serif; padding:16px; }
+.state { margin-bottom:24px; }
+.state h2 { font-size:18px; margin:0 0 8px; }
+.node { border:1px solid #555; border-radius:6px; padding:6px 10px; margin:4px; display:inline-block; background:#1a1a1a; }
+.node.active { border-color:#22d3ee; }
+.node.error { border-color:#fb7185; background:#3a1a1a; }
+.node.idle { border-color:#34d399; }
+</style>
 </head>
 <body>
-<h1>Highlights</h1>
-<img src="active.png" alt="Active state">
-<img src="graph.png" alt="Graph view">
-<img src="full.png" alt="Full view">
+<h1>Live account flow mock</h1>
+<div class="state" id="active">
+<h2>Active state</h2>
+<div><span class="node active">LIVE #101</span> <span class="node">TOKENROUTER</span></div>
+<div><span class="node active">RETRY #202</span> <span class="node">Account 1</span></div>
+</div>
+<div class="state" id="idle">
+<h2>Idle state</h2>
+<div><span class="node idle">TOKENROUTER</span> <span class="node idle">Account 1</span></div>
+</div>
+<div class="state" id="error">
+<h2>Error state</h2>
+<div><span class="node error">Account 1 (ERROR)</span> <span class="node">TOKENROUTER</span></div>
+</div>
+<script>
+(function(){
+  var h = location.hash.replace('#','');
+  if (h) {
+    var el = document.getElementById(h);
+    if (el) {
+      document.querySelectorAll('.state').forEach(function(d){ d.style.display = 'none'; });
+      el.style.display = 'block';
+    }
+  }
+})();
+</script>
 </body>
 </html>

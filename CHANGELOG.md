@@ -6,7 +6,8 @@ versioning: MAJOR for breaking changes, MINOR for new features, PATCH for fixes.
 
 ## [Unreleased]
 
-- Added a fake instance under `yrslft` with dashboard screenshots and a highlights GIF.
+- Added a self-contained mock app under `yrslft` that renders active, idle, and error graph states.
+- Added GIF files and PNG screenshots for the active, idle, and error states in `yrslft`.
 - Updated the dashboard page to reference the new highlight assets.
 - Added this change log entry.
 

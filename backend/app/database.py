@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator, Sequence
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 7
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS accounts (
     proxy_display TEXT NOT NULL DEFAULT '',
     proxy_mode TEXT NOT NULL DEFAULT 'direct',
     connection_status TEXT NOT NULL DEFAULT 'unknown',
+    cooldown_until REAL NOT NULL DEFAULT 0,
     last_status INTEGER,
     last_error TEXT,
     last_error_at REAL,
@@ -56,6 +57,7 @@ CREATE TABLE IF NOT EXISTS requests (
     provider TEXT NOT NULL DEFAULT '',
     account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     account_name TEXT NOT NULL DEFAULT '',
+    client TEXT NOT NULL DEFAULT '',
     duration_ms REAL NOT NULL DEFAULT 0,
     status INTEGER NOT NULL DEFAULT 0,
     ok INTEGER NOT NULL DEFAULT 0,
@@ -304,6 +306,30 @@ class Database:
                 # v5: separate local LLM model registry.
                 if version < 5:
                     self._conn.executescript(_LOCAL_LLM_SQL)
+                # v6: record the client app label on each request.
+                if version < 6:
+                    requests_exists = self._conn.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'requests'"
+                    ).fetchone()
+                    if requests_exists:
+                        columns = {
+                            row[1]
+                            for row in self._conn.execute("PRAGMA table_info(requests)").fetchall()
+                        }
+                        if "client" not in columns:
+                            self._conn.execute(
+                                "ALTER TABLE requests ADD COLUMN client TEXT NOT NULL DEFAULT ''"
+                            )
+                # v7: remember when an errored or rate-limited account may retry.
+                if version < 7:
+                    columns = {
+                        row[1]
+                        for row in self._conn.execute("PRAGMA table_info(accounts)").fetchall()
+                    }
+                    if "cooldown_until" not in columns:
+                        self._conn.execute(
+                            "ALTER TABLE accounts ADD COLUMN cooldown_until REAL NOT NULL DEFAULT 0"
+                        )
                 self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def _secure_files(self) -> None:
