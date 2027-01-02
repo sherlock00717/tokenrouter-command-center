@@ -37,6 +37,7 @@ import { ChartTooltip } from "@/components/shared/ChartTooltip";
 import { ConnectionBadge, StatusBadge } from "@/components/shared/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { LiveFlowGraph } from "@/components/dashboard/LiveFlowGraph";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   CHART_COLORS,
@@ -688,6 +689,9 @@ export function DashboardPage() {
               </CardContent>
             </Card>
           </div>
+
+          {/* Live account flow graph */}
+          <LiveFlowGraph state={state} nowMs={nowMs} />
 
           {/* Account recovery */}
           <Card>
