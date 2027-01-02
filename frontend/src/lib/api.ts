@@ -399,6 +399,12 @@ export const accountsApi = {
   /** POST /api/accounts/{id}/test — always HTTP 200; inspect `result.ok`. */
   test: (id: number) =>
     apiRequest<TestResult>(`/accounts/${encodeURIComponent(id)}/test`, { method: "POST" }),
+  /** POST /api/accounts/retry-errored — clear cooldowns and retry errored/rate-limited accounts. */
+  retryErrored: () =>
+    apiRequest<{ ok: boolean; updated: number; ids: number[] }>(`/accounts/retry-errored`, { method: "POST" }),
+  /** POST /api/accounts/switch-to-tor — switch errored/rate-limited accounts to Tor proxy. */
+  switchToTor: () =>
+    apiRequest<{ ok: boolean; updated: number; ids: number[] }>(`/accounts/switch-to-tor`, { method: "POST" }),
 };
 
 export const proxiesApi = {

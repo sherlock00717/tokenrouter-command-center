@@ -41,12 +41,19 @@ MAX_PROXY_ATTEMPTS = 6
 # Tor circuits are slow to build and exit nodes vary in latency; give the
 # SOCKS/TLS connect phase much more room than a direct connection.
 TOR_CONNECT_TIMEOUT = 30.0
-# A failed Tor circuit is retried on a fresh circuit before giving up.
+# A failed Tor circuit is retried on the same circuit before giving up.
 MAX_TOR_ATTEMPTS = 3
 # Tor isolates circuits per SOCKS username by default (IsolateSOCKSAuth), so
-# rotating through a fixed set of credentials spreads requests and retries
-# across several circuits/exits without growing clients unboundedly.
+# a fixed set of credentials spreads requests and retries across several
+# circuits/exits without growing clients unboundedly.
 TOR_ISOLATION_SLOTS = 8
+# Each Tor circuit slot is held for this long before it rotates.
+TOR_CIRCUIT_INTERVAL_SECONDS = 7200.0
+
+
+def _tor_slot_for_now() -> int:
+    """Return the Tor circuit slot for the current 2-hour window."""
+    return int(time.time() // TOR_CIRCUIT_INTERVAL_SECONDS) % TOR_ISOLATION_SLOTS
 
 
 def _tor_proxy_url_for_slot(base_url: str, slot: int) -> str:
@@ -234,7 +241,6 @@ class GatewayEngine:
         self._cooldowns: dict[str, tuple[float, int, str]] = {}
         self._rr_lock = threading.Lock()
         self._last_selected_account_id: int | None = None
-        self._tor_slot = 0
         self._health_event = asyncio.Event()
         self._health_task: asyncio.Task[None] | None = None
 
@@ -1563,9 +1569,7 @@ class GatewayEngine:
         if mode == "direct":
             return self._ensure_client(), "direct", None
         if mode == "tor":
-            with self._rr_lock:
-                slot = self._tor_slot
-                self._tor_slot = (self._tor_slot + 1) % TOR_ISOLATION_SLOTS
+            slot = _tor_slot_for_now()
             proxy_url = _tor_proxy_url_for_slot(tor_proxy_url(), slot)
             try:
                 return self._ensure_proxy_client(proxy_url), "tor", None
@@ -1716,7 +1720,7 @@ class GatewayEngine:
         if tor_failures < MAX_TOR_ATTEMPTS and time.time() < request_deadline:
             ctx.last_status = 0
             ctx.last_error = (
-                "Tor circuit failed; retrying on a fresh circuit "
+                "Tor circuit failed; retrying on the same circuit "
                 f"(attempt {tor_failures + 1}/{MAX_TOR_ATTEMPTS})."
             )
             return False, None, tor_failures

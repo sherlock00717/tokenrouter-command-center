@@ -304,7 +304,7 @@ class _TorSocksStub:
         self._thread.join(timeout=2)
 
 
-def test_tor_circuit_failures_retry_on_fresh_circuits_then_report_route_failure(env, monkeypatch):
+def test_tor_circuit_failures_retry_on_same_circuit_then_report_route_failure(env, monkeypatch):
     stub = _TorSocksStub()
     try:
         monkeypatch.setenv("TRCC_TOR_PROXY_URL", stub.url)
@@ -334,10 +334,10 @@ def test_tor_circuit_failures_retry_on_fresh_circuits_then_report_route_failure(
         data = env.client.get("/api/proxies", headers=env.gateway_headers).json()
         assert data["tor"]["available"] is True
 
-        # Every retry used a different SOCKS username, so Tor isolates it on a
-        # fresh circuit instead of reusing the circuit that just failed.
+        # All retries in the same 2-hour window reuse the same SOCKS username,
+        # so they use the same circuit.
         assert len(stub.usernames) == 3
-        assert len(set(stub.usernames)) == 3
+        assert len(set(stub.usernames)) == 1
         assert all(name.startswith("trcc") for name in stub.usernames)
         assert stub.targets == [("127.0.0.1", 9001)] * 3
     finally:

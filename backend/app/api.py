@@ -702,6 +702,47 @@ async def account_test(
     }
 
 
+@router.post("/api/accounts/retry-errored")
+async def accounts_retry_errored(
+    _: AuthContext = Depends(require_mutation_auth),
+    state: Any = Depends(get_state),
+) -> dict[str, Any]:
+    now = time.time()
+    with state.db.transaction() as conn:
+        rows = conn.execute(
+            "SELECT id FROM accounts WHERE connection_status IN ('error', 'rate_limited')"
+        ).fetchall()
+        ids = [int(r["id"]) for r in rows]
+        if ids:
+            conn.execute(
+                "UPDATE accounts SET connection_status = 'unknown', cooldown_until = 0, updated_at = ? "
+                "WHERE connection_status IN ('error', 'rate_limited')",
+                (now,),
+            )
+    await state.gateway.clear_cooldown()
+    return {"ok": True, "updated": len(ids), "ids": ids}
+
+
+@router.post("/api/accounts/switch-to-tor")
+def accounts_switch_to_tor(
+    _: AuthContext = Depends(require_mutation_auth),
+    state: Any = Depends(get_state),
+) -> dict[str, Any]:
+    now = time.time()
+    with state.db.transaction() as conn:
+        rows = conn.execute(
+            "SELECT id FROM accounts WHERE connection_status IN ('error', 'rate_limited')"
+        ).fetchall()
+        ids = [int(r["id"]) for r in rows]
+        if ids:
+            conn.execute(
+                "UPDATE accounts SET proxy_mode = 'tor', updated_at = ? "
+                "WHERE connection_status IN ('error', 'rate_limited')",
+                (now,),
+            )
+    return {"ok": True, "updated": len(ids), "ids": ids}
+
+
 # ---------------------------------------------------------------------------
 # Proxy pool
 # ---------------------------------------------------------------------------

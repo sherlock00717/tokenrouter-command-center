@@ -57,7 +57,8 @@ import {
   withAlpha,
   type TimeRangeOption,
 } from "@/lib/chart";
-import { stateApi } from "@/lib/api";
+import { stateApi, accountsApi } from "@/lib/api";
+import { toast } from "sonner";
 import type { DashboardState, RangeMinutes, SeriesPoint, Settings } from "@/lib/types";
 import {
   cn,
@@ -687,6 +688,52 @@ export function DashboardPage() {
               </CardContent>
             </Card>
           </div>
+
+          {/* Account recovery */}
+          <Card>
+            <CardContent className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="section-label">Account recovery</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Clear cooldowns for errored or rate-limited accounts, or switch them to Tor.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    try {
+                      const res = await accountsApi.retryErrored();
+                      toast.success(`Retried ${res.updated} account${res.updated === 1 ? "" : "s"}`);
+                      void refresh();
+                    } catch (err) {
+                      toast.error("Could not retry accounts", { description: getErrorMessage(err) });
+                    }
+                  }}
+                >
+                  Retry errored accounts
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    try {
+                      const res = await accountsApi.switchToTor();
+                      toast.success(`Switched ${res.updated} account${res.updated === 1 ? "" : "s"} to Tor`);
+                      void refresh();
+                    } catch (err) {
+                      toast.error("Could not switch accounts to Tor", { description: getErrorMessage(err) });
+                    }
+                  }}
+                >
+                  Switch errored accounts to Tor
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
 
           {/* Stat tiles */}
           <section aria-label="Live statistics" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
