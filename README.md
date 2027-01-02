@@ -9,14 +9,14 @@
 </p>
 
 <p align="center">
-  <a href="VERSION"><img alt="Version" src="https://img.shields.io/badge/version-1.2.0-ec4899" /></a>
+  <a href="VERSION"><img alt="Version" src="https://img.shields.io/badge/version-1.2.1-ec4899" /></a>
   <img alt="Platform" src="https://img.shields.io/badge/platform-Linux-0a0c12" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-0a0c12" />
 </p>
 
 TokenRouter Command Center runs on your computer, binds to `127.0.0.1:4000`, and puts one OpenAI-compatible endpoint in front of all your upstream accounts. Active accounts share traffic in round-robin order. The dashboard shows live requests, tokens, latency, provider health, limits, and request history. No external server, no telemetry, and no cloud account are needed.
 
-> Version **1.2.0** · Version source: [`VERSION`](VERSION) · Release notes: [`CHANGELOG.md`](CHANGELOG.md)
+> Version **1.2.1** · Version source: [`VERSION`](VERSION) · Release notes: [`CHANGELOG.md`](CHANGELOG.md)
 
 ---
 

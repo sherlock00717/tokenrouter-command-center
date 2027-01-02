@@ -4,6 +4,10 @@ All notable changes to TokenRouter Command Center are listed here. The app
 version comes from the `VERSION` file at the repository root. Use semantic
 versioning: MAJOR for breaking changes, MINOR for new features, PATCH for fixes.
 
+## [1.2.1] — 2027-01-02 — Live account flow graph
+
+- Dashboard: restored the live account flow graph (LiveFlowGraph) on the dashboard.
+
 ## [1.2.0] — 2027-01-02 — Account recovery and stable Tor circuits
 
 - Added a self-contained mock app under `yrslft` that renders active, idle, and error graph states.
