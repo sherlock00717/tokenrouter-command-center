@@ -1,7 +1,7 @@
 {
   "name": "tokenrouter-command-center-frontend",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "description": "TokenRouter Command Center — local AI routing gateway console",
   "scripts": {
